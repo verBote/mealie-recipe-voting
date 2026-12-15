@@ -14,11 +14,11 @@ A bare Home Assistant YAML package is not installable through the Marketplace. T
 - Send a bounded list of recipe IDs, names, ingredients, metadata, recent meal names, and vetoed IDs to Hermes' OpenAI-compatible `/v1/chat/completions` endpoint. Hermes returns only a JSON selection; Home Assistant validates that the selected ID was in the candidate list.
 - Store per-date workflow state in Home Assistant's `.storage` via `Store`; keep proposal/action IDs unique so stale notification buttons are ignored.
 - Discover all `notify.mobile_app_*` services by default; allow an explicit comma-separated override. Use `mobile_app_notification_action` events, one veto is sufficient, and each proposal gets its own 24-hour deadline.
-- Never overwrite a pre-existing dinner entry. Update only a mealplan entry created and tracked by this integration. If all candidates have been rejected, replace the automated recipe entry with a note and alert the household.
+- Never overwrite a pre-existing dinner entry. Before every update, re-read the tracked mealplan ID and require it still to contain the expected recipe. If a person changed or removed it, stop and alert rather than overwrite. If all candidates have been rejected, replace the unchanged automated recipe entry with a note and alert the household.
 
 ## Configuration
 
-Config flow selects an existing Mealie config entry and stores a Hermes API URL/key. Options configure the local planning time (default 09:00), lead time (default five days; 1–30), 24-hour voting window, optional household rules, and optional notification-service override.
+Config flow selects an existing Mealie config entry and stores a Hermes API URL/key. Options configure the local planning time (default 09:00), lead time (default five days; 1–30), 24-hour voting window, prompt-level household rules, hard-blocked ingredient terms, and optional notification-service override.
 
 ## Build and verification sequence
 

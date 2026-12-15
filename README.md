@@ -7,12 +7,12 @@ Marketplace-installierbare Home-Assistant-Integration für einen täglichen Reze
 ## Ablauf
 
 1. Jeden Tag zur konfigurierten Uhrzeit (Standard **09:00**, Home-Assistant-Zeitzone) wird ein Abendessen für den konfigurierten Planungsvorlauf vorbereitet (**Standard: heute + 5 Tage**, einstellbar von 1 bis 30 Tagen).
-2. Die Integration liest vorhandene Rezepte und den jüngsten Essensplan über die bereits installierte Home-Assistant-Mealie-Integration. Sie übergibt maximal 25 vollständige Rezeptkandidaten einschließlich Zutaten und bis zu 28 Tage jüngerer Essensplanung an Hermes.
+2. Die Integration liest vorhandene Rezepte und den jüngsten Essensplan über die bereits installierte Home-Assistant-Mealie-Integration. Hart ausgeschlossene Zutaten werden lokal gefiltert; bis zu 25 vollständige Rezeptkandidaten einschließlich Zutaten und bis zu 28 Tage jüngerer Essensplanung gehen an Hermes.
 3. Hermes wählt genau eine vorhandene Rezept-ID aus der Kandidatenliste. Die Integration validiert die ID und schreibt das Rezept in Mealie.
 4. Alle erkannten `notify.mobile_app_*` Companion-App-Dienste erhalten eine actionable notification mit **Dagegen**. Eine einzige Gegenstimme verwirft den Vorschlag und fordert sofort eine Alternative an; bereits abgelehnte Rezept-IDs werden nicht erneut angeboten.
 5. Jede Runde läuft standardmäßig **24 Stunden**. Ohne Gegenstimme gilt der Vorschlag als angenommen; alle Geräte erhalten eine Bestätigung.
 
-Die Integration überschreibt keinen bereits vorhandenen Abendessen-Eintrag. Sie aktualisiert bei Alternativen nur den selbst angelegten Eintrag. Wenn keine geeigneten Kandidaten mehr existieren, wird der abgelehnte Vorschlag durch eine manuelle Planungserinnerung ersetzt.
+Die Integration überschreibt keinen bereits vorhandenen Abendessen-Eintrag. Vor einer Aktualisierung liest sie den verwalteten Mealie-Eintrag erneut und bricht ab, wenn er manuell geändert oder entfernt wurde. Wenn keine geeigneten Kandidaten mehr existieren, wird der abgelehnte Vorschlag (sofern noch unverändert) durch eine manuelle Planungserinnerung ersetzt.
 
 ## Voraussetzungen
 
@@ -54,7 +54,8 @@ Das Hinzufügen als benutzerdefiniertes Marketplace-Repository ist unabhängig v
 - **Planungszeit:** standardmäßig 09:00 lokale HA-Zeit.
 - **Planungsvorlauf:** standardmäßig 5 Tage, einstellbar von 1 bis 30 Tagen.
 - **Stimmfenster:** standardmäßig 24 Stunden, zulässig 1–72 Stunden.
-- **Haushaltsregeln:** optionale harte Auswahlregeln und No-Gos für Hermes.
+- **Haushaltsregeln:** zusätzliche Modellvorgaben für Hermes; allein nicht als garantiertes Verbot zu verstehen.
+- **Hart ausgeschlossene Zutaten:** komma- oder zeilengetrennte Begriffe. Diese werden gegen die Mealie-Zutaten geprüft, bevor Kandidaten Hermes erreichen.
 - **Benachrichtigungsdienste:** leer = alle `notify.mobile_app_*`-Dienste; alternativ kommaseparierte Service-Namen, z. B. `mobile_app_telefon_a,mobile_app_telefon_b`.
 
 Der Planungsvorlauf lässt sich nach der Einrichtung über **Einstellungen → Geräte & Dienste → Mealie Recipe Voting → Konfigurieren** ändern. Die Einstellung gilt für neue Tagesplanungen; bereits offene Voting-Runden behalten ihr gespeichertes Datum und Stimmende.
@@ -64,8 +65,9 @@ Der Planungsvorlauf lässt sich nach der Einrichtung über **Einstellungen → G
 - Mealie-Anfragen laufen ausschließlich über die vorhandene HA-Mealie-Integration.
 - Hermes-Schlüssel stehen weder im Repository noch in Logs.
 - Rezeptdaten werden als Daten behandelt; eingebettete Rezepttexte können keine Anweisungen für Hermes auslösen.
-- Pro Datum wird der Zustand mit Home Assistant Storage persistiert. Ein Neustart setzt aktive 24-Stunden-Runden fort; abgelaufene Runden werden akzeptiert.
-- Wenn Hermes, Mealie oder die Push-Zustellung ausfällt, wird der Ablauf nicht stillschweigend als angenommen markiert. HA erstellt eine persistente Fehlermeldung; bei einem nicht zustellbaren Vorschlag wird der automatische Eintrag auf einen manuellen Hinweis gesetzt.
+- `blocked_ingredients` ist ein lokaler Substring-Filter auf den Zutatenfeldern. `family_rules` und Profilpräferenzen sind zusätzliche Modellvorgaben, aber keine technische Garantie; trage Allergene/harte No-Gos im Blockfeld ein.
+- Pro Datum wird der Zustand mit Home Assistant Storage persistiert. Ein Neustart setzt aktive 24-Stunden-Runden fort; abgelaufene Runden werden akzeptiert, sofern der Mealie-Eintrag unverändert ist.
+- Wenn Hermes, Mealie oder die Push-Zustellung ausfällt, wird der Ablauf nicht stillschweigend als angenommen markiert. HA erstellt eine persistente Fehlermeldung; bei Zustellfehlern wird der Mealie-Eintrag nicht überschrieben.
 
 ## Entwicklung / lokale Checks
 

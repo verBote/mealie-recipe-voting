@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 import logging
 import random
 import uuid
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from aiohttp import ClientError
 from homeassistant.core import Event, HomeAssistant
@@ -51,10 +51,15 @@ from .selection import (
     parse_selection_response,
     proposal_action_id,
 )
-from .schedule import target_date_for
+from .mealplan import matches_managed_recipe
+from .schedule import parse_planning_time, target_date_for
 
 _LOGGER = logging.getLogger(__name__)
 EVENT_NOTIFICATION_ACTION = "mobile_app_notification_action"
+
+
+class ManualPlanChangeError(RuntimeError):
+    """Raised when a Mealie entry no longer matches this workflow's last write."""
 
 
 class RecipeVotingManager:
@@ -80,7 +85,7 @@ class RecipeVotingManager:
         self._prune_old_workflows()
 
         self._unsub_event = self.hass.bus.async_listen(
-            EVENT_NOTIFICATION_ACTION, self._async_handle_notification_action
+            EVENT_NOTIFICATION_ACTION, self._handle_notification_action_event
         )
         plan_time = self._plan_time()
         self._unsub_schedule = async_track_time_change(
@@ -91,6 +96,10 @@ class RecipeVotingManager:
             second=0,
         )
         await self._recover_workflows()
+        now = dt_util.now()
+        if (now.hour, now.minute) >= (plan_time.hour, plan_time.minute):
+            target_date = target_date_for(now.date(), self._lead_days()).isoformat()
+            self._spawn(self._start_for_date(target_date))
 
     async def async_unload(self) -> None:
         """Cancel subscriptions, timeouts, and in-flight work."""
@@ -114,6 +123,10 @@ class RecipeVotingManager:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    def _handle_notification_action_event(self, event: Event) -> None:
+        """Track action handlers so an options reload can cancel/await them."""
+        self._spawn(self._async_handle_notification_action(event))
+
     def _daily_tick(self, _now: datetime) -> None:
         """Start today's proposal for the configured lead time."""
         target = target_date_for(dt_util.now().date(), self._lead_days()).isoformat()
@@ -122,10 +135,10 @@ class RecipeVotingManager:
     def _plan_time(self):
         value = str(self.config.get(CONF_PLAN_TIME, DEFAULT_PLAN_TIME))
         try:
-            return datetime.strptime(value, "%H:%M").time()
+            return parse_planning_time(value)
         except ValueError:
             _LOGGER.error("Invalid planning time %r; using %s", value, DEFAULT_PLAN_TIME)
-            return datetime.strptime(DEFAULT_PLAN_TIME, "%H:%M").time()
+            return parse_planning_time(DEFAULT_PLAN_TIME)
 
     def _vote_hours(self) -> int:
         try:
@@ -155,7 +168,12 @@ class RecipeVotingManager:
         """Drop old terminal state while keeping every active voting round."""
         cutoff = dt_util.now().date() - timedelta(days=30)
         for target_date, workflow in tuple(self.workflows.items()):
-            if workflow.get("status") not in {"accepted", "exhausted", "error"}:
+            if workflow.get("status") not in {
+                "accepted",
+                "exhausted",
+                "error",
+                "manual_override",
+            }:
                 continue
             try:
                 old = date.fromisoformat(target_date) < cutoff
@@ -169,44 +187,111 @@ class RecipeVotingManager:
         for target_date, workflow in tuple(self.workflows.items()):
             status = workflow.get("status")
             if status == "pending":
-                deadline = self._parse_datetime(workflow.get("deadline"))
-                if deadline is None or deadline <= dt_util.utcnow():
-                    await self._accept(target_date, str(workflow.get("proposal_id", "")))
-                    continue
-                self._schedule_timeout(target_date, workflow)
-                await self._notify_proposal(target_date, workflow)
+                await self._resume_pending(target_date)
             elif status in {"selecting", "creating"}:
                 self._spawn(self._recover_incomplete(target_date))
 
+    async def _resume_pending(self, target_date: str) -> None:
+        """Resume a pending vote only if the tracked Mealie entry is unchanged."""
+        async with self._date_lock(target_date):
+            workflow = self.workflows.get(target_date)
+            if not workflow or workflow.get("status") != "pending":
+                return
+            try:
+                await self._assert_managed_recipe(
+                    target_date,
+                    workflow.get("mealplan_id"),
+                    workflow.get("current_recipe_id"),
+                )
+            except ManualPlanChangeError as err:
+                await self._mark_manual_override_locked(target_date, workflow, str(err))
+                return
+            except Exception as err:
+                _LOGGER.exception("Could not verify pending Mealie entry for %s", target_date)
+                self._cancel_timeout(target_date)
+                workflow["status"] = "error"
+                workflow["action_id"] = None
+                workflow["error"] = type(err).__name__
+                await self._save()
+                await self._persistent_notification(
+                    "Mealie konnte nicht geprüft werden",
+                    f"Das Voting für {target_date} wurde pausiert, weil der aktuelle "
+                    "Mealie-Eintrag nicht verifiziert werden konnte.",
+                    f"resume_verify_{target_date}",
+                )
+                return
+
+            deadline = self._parse_datetime(workflow.get("deadline"))
+            if deadline is None or deadline <= dt_util.utcnow():
+                await self._mark_accepted_locked(target_date, workflow)
+                return
+            self._schedule_timeout(target_date, workflow)
+            await self._notify_proposal(target_date, workflow)
+
     async def _recover_incomplete(self, target_date: str) -> None:
-        """Recover an interrupted create/alternate operation conservatively."""
+        """Recover interrupted work; stop rather than modifying an uncertain entry."""
+        try:
+            await self._recover_incomplete_locked(target_date)
+        except ManualPlanChangeError as err:
+            async with self._date_lock(target_date):
+                workflow = self.workflows.get(target_date)
+                if workflow:
+                    await self._mark_manual_override_locked(target_date, workflow, str(err))
+        except Exception as err:
+            _LOGGER.exception("Could not recover recipe workflow for %s", target_date)
+            async with self._date_lock(target_date):
+                workflow = self.workflows.get(target_date)
+                if workflow and workflow.get("status") in {"selecting", "creating"}:
+                    workflow["status"] = "error"
+                    workflow["error"] = type(err).__name__
+                    workflow["action_id"] = None
+                    self._cancel_timeout(target_date)
+                    await self._save()
+            await self._persistent_notification(
+                "Rezept-Voting konnte nicht wiederhergestellt werden",
+                f"Der Vorgang für {target_date} wurde nicht fortgesetzt, weil Mealie nicht "
+                "erreichbar war oder der Zustand nicht sicher verifiziert werden konnte. "
+                "Es wurde kein Mealie-Eintrag überschrieben.",
+                f"recovery_{target_date}",
+            )
+
+    async def _recover_incomplete_locked(self, target_date: str) -> None:
+        """Perform restart recovery while holding the per-date lock."""
         async with self._date_lock(target_date):
             workflow = self.workflows.get(target_date)
             if not workflow or workflow.get("status") not in {"selecting", "creating"}:
                 return
             plan_id = workflow.get("mealplan_id")
-            if workflow.get("status") == "selecting" and plan_id is not None:
+            status = workflow.get("status")
+            if status == "selecting" and plan_id is not None:
                 await self._request_alternative(target_date, workflow)
                 return
 
-            if (
-                workflow.get("status") == "creating"
-                and plan_id is not None
-                and workflow.get("current_recipe_id")
-            ):
-                # Updating the same recipe is idempotent if HA stopped after the
-                # write but before persisting the new pending proposal.
-                await self._call_mealie(
-                    "update_mealplan",
+            if status != "creating":
+                return
+            if plan_id is None:
+                current_recipe_id = workflow.get("current_recipe_id")
+                if not current_recipe_id:
+                    raise RuntimeError("No recipe ID was saved for the interrupted create")
+                entries = await self._get_mealplan(target_date, target_date)
+                if any(self._entry_type(item) == "dinner" for item in entries):
+                    raise ManualPlanChangeError(
+                        "A dinner exists but the interrupted workflow did not save its entry ID"
+                    )
+                result = await self._call_mealie(
+                    "set_mealplan",
                     {
                         "config_entry_id": self._mealie_entry_id(),
-                        "mealplan_id": plan_id,
                         "date": target_date,
                         "entry_type": "dinner",
-                        "recipe_id": workflow["current_recipe_id"],
+                        "recipe_id": current_recipe_id,
                     },
                     return_response=True,
                 )
+                plan_id = self._plan_id_from_response(result)
+                if plan_id is None:
+                    raise RuntimeError("Mealie did not return an ID during recovery")
+                workflow["mealplan_id"] = plan_id
                 workflow["status"] = "pending"
                 self._new_round(workflow, target_date)
                 await self._save()
@@ -214,32 +299,51 @@ class RecipeVotingManager:
                 await self._notify_proposal(target_date, workflow)
                 return
 
-            # A plan write may have succeeded just before HA stopped. Recover only
-            # when the exact recipe created by this workflow is present.
             entries = await self._get_mealplan(target_date, target_date)
-            recipe_id = str(workflow.get("current_recipe_id", ""))
             entry = next(
-                (
-                    item
-                    for item in entries
-                    if self._entry_type(item) == "dinner"
-                    and self._entry_recipe_id(item) == recipe_id
-                ),
+                (item for item in entries if str(self._entry_id(item)) == str(plan_id)),
                 None,
             )
-            if entry is None:
-                workflow["status"] = "error"
-                workflow["error"] = "Incomplete plan write could not be recovered"
-                await self._save()
-                await self._persistent_notification(
-                    "Rezept-Voting konnte nicht wiederhergestellt werden",
-                    f"Für {target_date} konnte der unterbrochene Mealie-Schreibvorgang "
-                    "nicht sicher zugeordnet werden. Bitte den Eintrag prüfen.",
-                    f"recovery_{target_date}",
+            if entry is None or self._entry_type(entry) != "dinner":
+                raise ManualPlanChangeError("Tracked Mealie plan entry was removed")
+
+            pending_recipe_id = workflow.get("pending_recipe_id")
+            previous_recipe_id = workflow.get("previous_recipe_id")
+            actual_recipe_id = self._entry_recipe_id(entry)
+            if pending_recipe_id:
+                if actual_recipe_id == pending_recipe_id:
+                    # The write succeeded; HA stopped before persisting the new state.
+                    pass
+                elif actual_recipe_id == previous_recipe_id:
+                    candidate = RecipeCandidate(
+                        str(pending_recipe_id),
+                        str(workflow.get("pending_title") or "Rezeptvorschlag"),
+                    )
+                    await self._write_candidate(
+                        target_date,
+                        plan_id,
+                        candidate,
+                        expected_recipe_id=str(previous_recipe_id),
+                    )
+                else:
+                    raise ManualPlanChangeError("Tracked Mealie recipe was changed")
+
+                workflow["current_recipe_id"] = str(pending_recipe_id)
+                workflow["current_title"] = str(
+                    workflow.get("pending_title") or "Rezeptvorschlag"
                 )
+                workflow.pop("pending_recipe_id", None)
+                workflow.pop("pending_title", None)
+                workflow.pop("previous_recipe_id", None)
+                workflow["status"] = "pending"
+                self._new_round(workflow, target_date)
+                await self._save()
+                self._schedule_timeout(target_date, workflow)
+                await self._notify_proposal(target_date, workflow)
                 return
 
-            workflow["mealplan_id"] = self._entry_id(entry)
+            if actual_recipe_id != workflow.get("current_recipe_id"):
+                raise ManualPlanChangeError("Tracked Mealie recipe was changed")
             workflow["status"] = "pending"
             self._new_round(workflow, target_date)
             await self._save()
@@ -256,6 +360,7 @@ class RecipeVotingManager:
                 "pending",
                 "accepted",
                 "exhausted",
+                "manual_override",
             }:
                 return
             if existing and existing.get("status") == "error":
@@ -309,19 +414,6 @@ class RecipeVotingManager:
                 "deadline": None,
                 "managed": True,
             }
-            # Re-check right before writing so we never silently overwrite a dinner
-            # created manually after the tick started.
-            existing_at_write = await self._get_mealplan(target_date, target_date)
-            if any(self._entry_type(item) == "dinner" for item in existing_at_write):
-                self.workflows.pop(target_date, None)
-                await self._save()
-                await self._persistent_notification(
-                    "Mealie-Eintrag bereits vorhanden",
-                    f"Für {target_date} existiert bereits ein Abendessen. Es wurde nicht "
-                    "überschrieben; passe den Eintrag bei Bedarf manuell an.",
-                    f"existing_dinner_{target_date}",
-                )
-                return
             self.workflows[target_date] = workflow
             await self._save()
 
@@ -331,6 +423,19 @@ class RecipeVotingManager:
                     self.workflows.pop(target_date, None)
                     await self._save()
                     await self._notify_no_candidate(target_date, reason)
+                    return
+
+                # Re-check after Hermes has returned, immediately before the write.
+                existing_at_write = await self._get_mealplan(target_date, target_date)
+                if any(self._entry_type(item) == "dinner" for item in existing_at_write):
+                    self.workflows.pop(target_date, None)
+                    await self._save()
+                    await self._persistent_notification(
+                        "Mealie-Eintrag bereits vorhanden",
+                        f"Für {target_date} wurde während der Vorschlagssuche ein Abendessen "
+                        "eingetragen. Es wurde nicht überschrieben.",
+                        f"existing_dinner_{target_date}",
+                    )
                     return
 
                 workflow["current_recipe_id"] = candidate.recipe_id
@@ -347,8 +452,6 @@ class RecipeVotingManager:
                     return_response=True,
                 )
                 plan_id = self._plan_id_from_response(result)
-                if plan_id is None:
-                    plan_id = await self._find_plan_id(target_date, candidate.recipe_id)
                 if plan_id is None:
                     raise RuntimeError("Mealie did not return an ID for the created mealplan")
 
@@ -383,11 +486,10 @@ class RecipeVotingManager:
     async def _select_candidate(
         self, target_date: str, rejected_ids: list[str]
     ) -> tuple[RecipeCandidate | None, str]:
-        candidates = await self._get_candidates(set(rejected_ids))
         blocked_terms = parse_blocked_ingredients(
             str(self.config.get(CONF_BLOCKED_INGREDIENTS, ""))
         )
-        candidates = filter_blocked_ingredients(candidates, blocked_terms)
+        candidates = await self._get_candidates(set(rejected_ids), blocked_terms)
         if not candidates:
             if blocked_terms:
                 return None, "Keine Mealie-Rezepte ohne die hart ausgeschlossenen Zutaten gefunden."
@@ -401,7 +503,10 @@ class RecipeVotingManager:
             candidates=candidates,
             rejected_ids=rejected_ids,
             recent_meals=recent_meals,
-            family_rules=str(self.config.get(CONF_FAMILY_RULES, "")),
+            family_rules=(
+                str(self.config.get(CONF_FAMILY_RULES, ""))
+                + ("\nHart ausgeschlossene Zutaten: " + ", ".join(blocked_terms) if blocked_terms else "")
+            ),
         )
         response = await self._call_hermes(messages)
         selection = parse_selection_response(response, candidates)
@@ -412,7 +517,9 @@ class RecipeVotingManager:
         )
         return candidate, selection.reason
 
-    async def _get_candidates(self, rejected_ids: set[str]) -> list[RecipeCandidate]:
+    async def _get_candidates(
+        self, rejected_ids: set[str], blocked_terms: Sequence[str]
+    ) -> list[RecipeCandidate]:
         summaries: dict[str, Mapping[str, Any]] = {}
         for page in range(1, MAX_RECIPE_PAGES + 1):
             response = await self._call_mealie(
@@ -442,10 +549,7 @@ class RecipeVotingManager:
         if not summaries:
             return []
         selected_summaries = list(summaries.values())
-        if len(selected_summaries) > MAX_HERMES_CANDIDATES:
-            selected_summaries = random.SystemRandom().sample(
-                selected_summaries, MAX_HERMES_CANDIDATES
-            )
+        random.SystemRandom().shuffle(selected_summaries)
 
         semaphore = asyncio.Semaphore(5)
 
@@ -474,19 +578,25 @@ class RecipeVotingManager:
                 return None
             if candidate.recipe_id in rejected_ids:
                 return None
+            if not filter_blocked_ingredients([candidate], blocked_terms):
+                return None
             return candidate
 
-        results = await asyncio.gather(
-            *(load_detail(summary) for summary in selected_summaries),
-            return_exceptions=True,
-        )
         candidates: list[RecipeCandidate] = []
-        for result in results:
-            if isinstance(result, RecipeCandidate):
-                candidates.append(result)
-            elif isinstance(result, Exception):
-                _LOGGER.debug("Skipping a Mealie candidate after detail error: %s", result)
-        return candidates
+        for offset in range(0, len(selected_summaries), MAX_HERMES_CANDIDATES):
+            batch = selected_summaries[offset : offset + MAX_HERMES_CANDIDATES]
+            results = await asyncio.gather(
+                *(load_detail(summary) for summary in batch),
+                return_exceptions=True,
+            )
+            for result in results:
+                if isinstance(result, RecipeCandidate):
+                    candidates.append(result)
+                elif isinstance(result, Exception):
+                    _LOGGER.debug("Skipping a Mealie candidate after detail error: %s", result)
+            if len(candidates) >= MAX_HERMES_CANDIDATES:
+                break
+        return candidates[:MAX_HERMES_CANDIDATES]
 
     async def _get_recent_meals(self, target_date: str) -> list[str]:
         end = date.fromisoformat(target_date) - timedelta(days=1)
@@ -587,12 +697,25 @@ class RecipeVotingManager:
         entries = response.get("mealplan", [])
         return [item for item in entries if isinstance(item, Mapping)] if isinstance(entries, list) else []
 
-    async def _find_plan_id(self, target_date: str, recipe_id: str) -> Any | None:
+    async def _assert_managed_recipe(
+        self, target_date: str, mealplan_id: Any, expected_recipe_id: str | None
+    ) -> None:
+        """Fail closed if the mealplan was removed or changed outside this integration."""
+        if expected_recipe_id is None:
+            raise ManualPlanChangeError("No expected recipe is recorded")
         entries = await self._get_mealplan(target_date, target_date)
-        for item in entries:
-            if self._entry_type(item) == "dinner" and self._entry_recipe_id(item) == recipe_id:
-                return self._entry_id(item)
-        return None
+        entry = next(
+            (
+                item
+                for item in entries
+                if matches_managed_recipe(item, mealplan_id, expected_recipe_id)
+            ),
+            None,
+        )
+        if entry is None:
+            raise ManualPlanChangeError(
+                f"Mealie dinner entry for {target_date} was edited or removed"
+            )
 
     @staticmethod
     def _plan_id_from_response(response: Mapping[str, Any]) -> Any | None:
@@ -604,8 +727,14 @@ class RecipeVotingManager:
         return None
 
     async def _write_candidate(
-        self, target_date: str, mealplan_id: Any, candidate: RecipeCandidate
+        self,
+        target_date: str,
+        mealplan_id: Any,
+        candidate: RecipeCandidate,
+        *,
+        expected_recipe_id: str,
     ) -> None:
+        await self._assert_managed_recipe(target_date, mealplan_id, expected_recipe_id)
         await self._call_mealie(
             "update_mealplan",
             {
@@ -619,8 +748,15 @@ class RecipeVotingManager:
         )
 
     async def _write_note(
-        self, target_date: str, mealplan_id: Any, title: str, text: str
+        self,
+        target_date: str,
+        mealplan_id: Any,
+        title: str,
+        text: str,
+        *,
+        expected_recipe_id: str,
     ) -> None:
+        await self._assert_managed_recipe(target_date, mealplan_id, expected_recipe_id)
         await self._call_mealie(
             "update_mealplan",
             {
@@ -650,7 +786,7 @@ class RecipeVotingManager:
             ):
                 return
             deadline = self._parse_datetime(workflow.get("deadline"))
-            if deadline is not None and deadline <= dt_util.utcnow():
+            if deadline is None or deadline <= dt_util.utcnow():
                 await self._mark_accepted_locked(target_date, workflow)
                 return
             self._cancel_timeout(target_date)
@@ -667,6 +803,7 @@ class RecipeVotingManager:
         self, target_date: str, workflow: dict[str, Any]
     ) -> None:
         mealplan_id = workflow.get("mealplan_id")
+        previous_recipe_id = workflow.get("current_recipe_id")
         if mealplan_id is None:
             workflow["status"] = "error"
             await self._save()
@@ -676,14 +813,18 @@ class RecipeVotingManager:
                 f"missing_plan_id_{target_date}",
             )
             return
+        if not previous_recipe_id:
+            workflow["status"] = "error"
+            await self._save()
+            await self._persistent_notification(
+                "Alternative konnte nicht gespeichert werden",
+                f"Für {target_date} fehlt die aktive Rezept-ID. Bitte prüfe Mealie manuell.",
+                f"missing_recipe_id_{target_date}",
+            )
+            return
 
         try:
-            await self._write_note(
-                target_date,
-                mealplan_id,
-                "Alternativvorschlag wird gesucht",
-                "Der vorherige Rezeptvorschlag wurde abgelehnt.",
-            )
+            await self._assert_managed_recipe(target_date, mealplan_id, previous_recipe_id)
             rejected_ids = [str(item) for item in workflow.get("rejected_recipe_ids", [])]
             candidate, reason = await self._select_candidate(target_date, rejected_ids)
             if candidate is None:
@@ -693,6 +834,7 @@ class RecipeVotingManager:
                     "Bitte manuell planen",
                     "Alle geeigneten automatischen Vorschläge wurden abgelehnt oder "
                     "es wurden keine weiteren Mealie-Rezepte gefunden.",
+                    expected_recipe_id=previous_recipe_id,
                 )
                 workflow["status"] = "exhausted"
                 workflow["current_recipe_id"] = None
@@ -709,18 +851,32 @@ class RecipeVotingManager:
                 )
                 return
 
-            workflow["current_recipe_id"] = candidate.recipe_id
-            workflow["current_title"] = candidate.name
+            workflow["previous_recipe_id"] = previous_recipe_id
+            workflow["pending_recipe_id"] = candidate.recipe_id
+            workflow["pending_title"] = candidate.name
             workflow["status"] = "creating"
             await self._save()
-            await self._write_candidate(target_date, mealplan_id, candidate)
+            await self._write_candidate(
+                target_date,
+                mealplan_id,
+                candidate,
+                expected_recipe_id=previous_recipe_id,
+            )
+            workflow["current_recipe_id"] = candidate.recipe_id
+            workflow["current_title"] = candidate.name
+            workflow.pop("previous_recipe_id", None)
+            workflow.pop("pending_recipe_id", None)
+            workflow.pop("pending_title", None)
             workflow["status"] = "pending"
             self._new_round(workflow, target_date)
             await self._save()
             self._schedule_timeout(target_date, workflow)
             await self._notify_proposal(target_date, workflow, reason=reason)
+        except ManualPlanChangeError as err:
+            await self._mark_manual_override_locked(target_date, workflow, str(err))
         except Exception as err:
             _LOGGER.exception("Failed to create an alternative for %s", target_date)
+            self._cancel_timeout(target_date)
             workflow["status"] = "error"
             workflow["action_id"] = None
             workflow["error"] = type(err).__name__
@@ -728,18 +884,29 @@ class RecipeVotingManager:
             await self._persistent_notification(
                 "Alternativvorschlag fehlgeschlagen",
                 f"Für {target_date} konnte nach dem Veto kein neuer Vorschlag gespeichert "
-                "werden. Der Mealie-Eintrag wurde als manuell zu planender Hinweis markiert.",
+                "werden. Der bestehende Mealie-Eintrag wurde nicht überschrieben; bitte "
+                "prüfe ihn manuell.",
                 f"alternative_error_{target_date}",
             )
-            try:
-                await self._write_note(
-                    target_date,
-                    mealplan_id,
-                    "Bitte manuell planen",
-                    "Ein Rezept wurde abgelehnt, die automatische Alternative ist fehlgeschlagen.",
-                )
-            except Exception:
-                _LOGGER.exception("Could not replace rejected recipe with a note for %s", target_date)
+
+    async def _mark_manual_override_locked(
+        self, target_date: str, workflow: dict[str, Any], reason: str
+    ) -> None:
+        """Stop automation without touching a Mealie entry changed by a person."""
+        self._cancel_timeout(target_date)
+        workflow["status"] = "manual_override"
+        workflow["action_id"] = None
+        workflow["error"] = "manual_mealie_change"
+        workflow.pop("pending_recipe_id", None)
+        workflow.pop("pending_title", None)
+        workflow.pop("previous_recipe_id", None)
+        await self._save()
+        await self._persistent_notification(
+            "Manuelle Mealie-Änderung erkannt",
+            f"Der Mealie-Eintrag für {target_date} wurde geändert oder entfernt. "
+            f"Das Voting wurde beendet, ohne den Eintrag zu überschreiben. {reason}",
+            f"manual_override_{target_date}",
+        )
 
     async def _accept(self, target_date: str, proposal_id: str) -> None:
         async with self._date_lock(target_date):
@@ -756,6 +923,30 @@ class RecipeVotingManager:
         self, target_date: str, workflow: dict[str, Any]
     ) -> None:
         """Accept a proposal while the caller owns the date lock."""
+        try:
+            await self._assert_managed_recipe(
+                target_date,
+                workflow.get("mealplan_id"),
+                workflow.get("current_recipe_id"),
+            )
+        except ManualPlanChangeError as err:
+            await self._mark_manual_override_locked(target_date, workflow, str(err))
+            return
+        except Exception as err:
+            _LOGGER.exception("Could not verify Mealie entry before accepting %s", target_date)
+            self._cancel_timeout(target_date)
+            workflow["status"] = "error"
+            workflow["action_id"] = None
+            workflow["error"] = type(err).__name__
+            await self._save()
+            await self._persistent_notification(
+                "Mealie konnte nicht geprüft werden",
+                f"Der Vorschlag für {target_date} wurde nicht automatisch angenommen, "
+                "weil der aktuelle Mealie-Eintrag nicht überprüft werden konnte.",
+                f"accept_verify_{target_date}",
+            )
+            return
+
         self._cancel_timeout(target_date)
         workflow["status"] = "accepted"
         workflow["accepted_at"] = dt_util.utcnow().isoformat()
@@ -795,6 +986,30 @@ class RecipeVotingManager:
         *,
         reason: str = "",
     ) -> None:
+        try:
+            await self._assert_managed_recipe(
+                target_date,
+                workflow.get("mealplan_id"),
+                workflow.get("current_recipe_id"),
+            )
+        except ManualPlanChangeError as err:
+            await self._mark_manual_override_locked(target_date, workflow, str(err))
+            return
+        except Exception as err:
+            _LOGGER.exception("Could not verify Mealie entry before notifying for %s", target_date)
+            self._cancel_timeout(target_date)
+            workflow["status"] = "error"
+            workflow["action_id"] = None
+            workflow["error"] = type(err).__name__
+            await self._save()
+            await self._persistent_notification(
+                "Mealie konnte nicht geprüft werden",
+                f"Der Vorschlag für {target_date} wurde nicht versendet, weil der aktuelle "
+                "Mealie-Eintrag nicht verifiziert werden konnte.",
+                f"notify_verify_{target_date}",
+            )
+            return
+
         title = f"Rezeptvorschlag für {target_date}"
         message = (
             f"{workflow.get('current_title', 'Neues Gericht')}\n\n"
@@ -815,24 +1030,12 @@ class RecipeVotingManager:
             self._cancel_timeout(target_date)
             workflow["status"] = "error"
             workflow["action_id"] = None
-            mealplan_id = workflow.get("mealplan_id")
-            if mealplan_id is not None:
-                try:
-                    await self._write_note(
-                        target_date,
-                        mealplan_id,
-                        "Bitte manuell planen",
-                        "Die Benachrichtigung konnte nicht zugestellt werden; "
-                        "dieser Vorschlag wurde nicht abgestimmt.",
-                    )
-                except Exception:
-                    _LOGGER.exception("Could not mark undelivered proposal for %s", target_date)
             await self._save()
             await self._persistent_notification(
                 "Rezeptvorschlag konnte nicht zugestellt werden",
                 f"Der Vorschlag „{workflow.get('current_title')}“ ist in Mealie eingetragen, "
                 "aber kein Home Assistant Companion App-Gerät konnte benachrichtigt werden. "
-                "Die Abstimmung wurde abgebrochen; bitte plane manuell.",
+                "Die Abstimmung wurde abgebrochen. Der Mealie-Eintrag wurde nicht überschrieben.",
                 f"notify_failure_{target_date}",
             )
 
@@ -864,6 +1067,7 @@ class RecipeVotingManager:
     ) -> int:
         services = self._notify_targets()
         successes = 0
+        failures: list[str] = []
         data: dict[str, Any] = {
             "title": title,
             "message": message,
@@ -883,6 +1087,15 @@ class RecipeVotingManager:
                 successes += 1
             except Exception as err:
                 _LOGGER.warning("Notification via notify.%s failed: %s", service, err)
+                failures.append(service)
+        if failures and successes:
+            failed_targets = ", ".join(f"notify.{service}" for service in failures)
+            await self._persistent_notification(
+                "Einige Benachrichtigungen fehlgeschlagen",
+                f"Für {target_date} konnten diese Geräte nicht benachrichtigt werden: "
+                f"{failed_targets}.",
+                f"notify_partial_{target_date}",
+            )
         return successes
 
     def _notify_targets(self) -> list[str]:

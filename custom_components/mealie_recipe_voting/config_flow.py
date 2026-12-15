@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from urllib.parse import urlsplit
 from typing import Any
 
@@ -31,12 +30,13 @@ from .const import (
     MIN_LEAD_DAYS,
     NAME,
 )
+from .schedule import parse_planning_time
 
 
 def _validate_planning_time(value: str) -> str:
     """Validate the HH:MM planning-time option."""
     try:
-        datetime.strptime(value, "%H:%M")
+        parse_planning_time(value)
     except ValueError as err:
         raise vol.Invalid("Planning time must use HH:MM") from err
     return value
@@ -75,7 +75,7 @@ class MealieRecipeVotingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not str(user_input.get(CONF_HERMES_API_KEY, "")).strip():
                 errors[CONF_HERMES_API_KEY] = "missing_api_key"
             try:
-                datetime.strptime(str(user_input.get(CONF_PLAN_TIME, "")), "%H:%M")
+                parse_planning_time(str(user_input.get(CONF_PLAN_TIME, "")))
             except ValueError:
                 errors[CONF_PLAN_TIME] = "invalid_time"
             try:
