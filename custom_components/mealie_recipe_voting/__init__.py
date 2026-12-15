@@ -6,23 +6,9 @@ from typing import TYPE_CHECKING, Any
 
 from .const import CONF_MEALIE_ENTRY_ID, DOMAIN
 
-try:
-    from homeassistant.helpers import config_validation as cv
-except ModuleNotFoundError:
-    # Keep the pure helper modules importable in the lightweight unit-test runner.
-    CONFIG_SCHEMA = None
-else:
-    CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
-
-
-async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-    """Set up the integration domain."""
-    hass.data.setdefault(DOMAIN, {})
-    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
