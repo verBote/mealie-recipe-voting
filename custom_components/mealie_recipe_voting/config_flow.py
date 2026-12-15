@@ -38,15 +38,6 @@ from .notify_targets import (
 from .schedule import parse_planning_time
 
 
-def _validate_planning_time(value: str) -> str:
-    """Validate the HH:MM planning-time option."""
-    try:
-        parse_planning_time(value)
-    except ValueError as err:
-        raise vol.Invalid("Planning time must use HH:MM") from err
-    return value
-
-
 def _notify_service_selector(
     hass: Any, saved: Any = None
 ) -> tuple[list[str], list[str], Any]:
@@ -192,10 +183,18 @@ class MealieRecipeVotingOptionsFlow(config_entries.OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Manage the plan lead time and notification behavior."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            try:
+                parse_planning_time(str(user_input.get(CONF_PLAN_TIME, "")))
+            except ValueError:
+                errors[CONF_PLAN_TIME] = "invalid_time"
+            else:
+                return self.async_create_entry(title="", data=user_input)
 
-        options = self.config_entry.options
+        options = dict(self.config_entry.options)
+        if user_input is not None:
+            options.update(user_input)
         _, default_notify_services, notify_selector = _notify_service_selector(
             self.hass,
             options.get(
@@ -208,7 +207,7 @@ class MealieRecipeVotingOptionsFlow(config_entries.OptionsFlowWithReload):
                 vol.Required(
                     CONF_PLAN_TIME,
                     default=options.get(CONF_PLAN_TIME, DEFAULT_PLAN_TIME),
-                ): vol.All(str, _validate_planning_time),
+                ): str,
                 vol.Required(
                     CONF_VOTE_HOURS,
                     default=options.get(CONF_VOTE_HOURS, DEFAULT_VOTE_HOURS),
@@ -231,4 +230,4 @@ class MealieRecipeVotingOptionsFlow(config_entries.OptionsFlowWithReload):
                 ): notify_selector,
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
