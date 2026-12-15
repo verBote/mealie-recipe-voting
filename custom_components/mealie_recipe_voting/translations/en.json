@@ -14,7 +14,7 @@
           "lead_days": "Lead time in days (1–30, default: 5)",
           "family_rules": "Household rules / dietary restrictions",
           "blocked_ingredients": "Hard-blocked ingredient terms (comma- or line-separated)",
-          "notify_services": "Notification services (optional, comma-separated)"
+          "notify_services": "Notification devices (select multiple; all available devices preselected)"
         }
       }
     },
@@ -42,7 +42,7 @@
           "lead_days": "Lead time in days (1–30, default: 5)",
           "family_rules": "Household rules / dietary restrictions",
           "blocked_ingredients": "Hard-blocked ingredient terms (comma- or line-separated)",
-          "notify_services": "Notification services (optional, comma-separated)"
+          "notify_services": "Notification devices (select multiple; all available devices preselected)"
         }
       }
     }

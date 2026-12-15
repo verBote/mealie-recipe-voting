@@ -9,7 +9,7 @@ Marketplace-installierbare Home-Assistant-Integration für einen täglichen Reze
 1. Jeden Tag zur konfigurierten Uhrzeit (Standard **09:00**, Home-Assistant-Zeitzone) wird ein Abendessen für den konfigurierten Planungsvorlauf vorbereitet (**Standard: heute + 5 Tage**, einstellbar von 1 bis 30 Tagen).
 2. Die Integration liest vorhandene Rezepte und den jüngsten Essensplan über die bereits installierte Home-Assistant-Mealie-Integration. Hart ausgeschlossene Zutaten werden lokal gefiltert; bis zu 25 vollständige Rezeptkandidaten einschließlich Zutaten und bis zu 28 Tage jüngerer Essensplanung gehen an Hermes.
 3. Hermes wählt genau eine vorhandene Rezept-ID aus der Kandidatenliste. Die Integration validiert die ID und schreibt das Rezept in Mealie.
-4. Alle erkannten `notify.mobile_app_*` Companion-App-Dienste erhalten eine actionable notification mit **Dagegen**. Eine einzige Gegenstimme verwirft den Vorschlag und fordert sofort eine Alternative an; bereits abgelehnte Rezept-IDs werden nicht erneut angeboten.
+4. Die verfügbaren Companion-App-Aktionen werden in der Mehrfachauswahl angezeigt; alle Geräte sind standardmäßig ausgewählt. Jeder ausgewählte `notify.mobile_app_*`-Dienst erhält eine actionable notification mit **Dagegen**. Eine einzige Gegenstimme verwirft den Vorschlag und fordert sofort eine Alternative an; bereits abgelehnte Rezept-IDs werden nicht erneut angeboten.
 5. Jede Runde läuft standardmäßig **24 Stunden**. Ohne Gegenstimme gilt der Vorschlag als angenommen; alle Geräte erhalten eine Bestätigung.
 
 Die Integration überschreibt keinen bereits vorhandenen Abendessen-Eintrag. Vor einer Aktualisierung liest sie den verwalteten Mealie-Eintrag erneut und bricht ab, wenn er manuell geändert oder entfernt wurde. Wenn keine geeigneten Kandidaten mehr existieren, wird der abgelehnte Vorschlag (sofern noch unverändert) durch eine manuelle Planungserinnerung ersetzt.
@@ -56,7 +56,7 @@ Das Hinzufügen als benutzerdefiniertes Marketplace-Repository ist unabhängig v
 - **Stimmfenster:** standardmäßig 24 Stunden, zulässig 1–72 Stunden.
 - **Haushaltsregeln:** zusätzliche Modellvorgaben für Hermes; allein nicht als garantiertes Verbot zu verstehen.
 - **Hart ausgeschlossene Zutaten:** komma- oder zeilengetrennte Begriffe. Diese werden gegen die Mealie-Zutaten geprüft, bevor Kandidaten Hermes erreichen.
-- **Benachrichtigungsdienste:** leer = alle `notify.mobile_app_*`-Dienste; alternativ kommaseparierte Service-Namen, z. B. `mobile_app_telefon_a,mobile_app_telefon_b`.
+- **Benachrichtigungsgeräte:** Mehrfachauswahl der vorhandenen `notify.mobile_app_*`-Aktionen; standardmäßig sind alle ausgewählt. Die Auswahl wird mit den passenden `notify.*`-Gerätenamen beschriftet, sofern Home Assistant sie bereitstellt.
 
 Der Planungsvorlauf lässt sich nach der Einrichtung über **Einstellungen → Geräte & Dienste → Mealie Recipe Voting → Konfigurieren** ändern. Die Einstellung gilt für neue Tagesplanungen; bereits offene Voting-Runden behalten ihr gespeichertes Datum und Stimmende.
 

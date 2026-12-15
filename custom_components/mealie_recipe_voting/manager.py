@@ -10,7 +10,7 @@ import uuid
 from typing import Any, Mapping, Sequence
 
 from aiohttp import ClientError
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later, async_track_time_change
 from homeassistant.helpers.storage import Store
@@ -52,6 +52,10 @@ from .selection import (
     proposal_action_id,
 )
 from .mealplan import matches_managed_recipe
+from .notify_targets import (
+    discover_mobile_app_services,
+    normalize_mobile_app_selection,
+)
 from .schedule import parse_planning_time, target_date_for
 
 _LOGGER = logging.getLogger(__name__)
@@ -123,10 +127,12 @@ class RecipeVotingManager:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    @callback
     def _handle_notification_action_event(self, event: Event) -> None:
         """Track action handlers so an options reload can cancel/await them."""
         self._spawn(self._async_handle_notification_action(event))
 
+    @callback
     def _daily_tick(self, _now: datetime) -> None:
         """Start today's proposal for the configured lead time."""
         target = target_date_for(dt_util.now().date(), self._lead_days()).isoformat()
@@ -372,9 +378,8 @@ class RecipeVotingManager:
             if not targets:
                 await self._persistent_notification(
                     "Keine Home-Assistant-App-Benachrichtigungsziele",
-                    "Es wurden keine notify.mobile_app_* Dienste gefunden. "
-                    "Installiere/aktiviere die Home Assistant Companion App oder "
-                    "konfiguriere Notify-Dienste in den Integrationsoptionen.",
+                    "Es sind keine kompatiblen Notify-Aktionen ausgewählt oder verfügbar. "
+                    "Wähle mindestens ein mobiles Gerät in den Integrationsoptionen.",
                     "no_notify_targets",
                 )
                 return
@@ -968,10 +973,15 @@ class RecipeVotingManager:
             return
         delay = max(0.0, (deadline - dt_util.utcnow()).total_seconds())
         proposal_id = str(workflow.get("proposal_id", ""))
+
+        @callback
+        def _on_timeout(_now: datetime) -> None:
+            self._spawn(self._accept(target_date, proposal_id))
+
         self._timeout_cancel[target_date] = async_call_later(
             self.hass,
             delay,
-            lambda _now: self._spawn(self._accept(target_date, proposal_id)),
+            _on_timeout,
         )
 
     def _cancel_timeout(self, target_date: str) -> None:
@@ -1099,14 +1109,13 @@ class RecipeVotingManager:
         return successes
 
     def _notify_targets(self) -> list[str]:
-        override = str(self.config.get(CONF_NOTIFY_SERVICES, "")).strip()
-        if override:
-            targets = [part.strip() for part in override.split(",") if part.strip()]
-            return [target.removeprefix("notify.") for target in targets]
-
-        available = self.hass.services.async_services().get("notify", {})
-        return sorted(
-            service for service in available if service.startswith("mobile_app_")
+        available = discover_mobile_app_services(
+            self.hass.services.async_services().get("notify", {})
+        )
+        return normalize_mobile_app_selection(
+            self.config.get(CONF_NOTIFY_SERVICES),
+            available,
+            self.hass.states.async_entity_ids("notify"),
         )
 
     async def _persistent_notification(

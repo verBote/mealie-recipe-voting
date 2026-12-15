@@ -14,7 +14,7 @@
           "lead_days": "Vorlauf bis zum Essen in Tagen (1–30, Standard: 5)",
           "family_rules": "Haushaltsregeln / Unverträglichkeiten",
           "blocked_ingredients": "Hart ausgeschlossene Zutaten (Komma oder Zeilenumbruch)",
-          "notify_services": "Benachrichtigungsdienste (optional, kommasepariert)"
+          "notify_services": "Benachrichtigungsgeräte (Mehrfachauswahl; alle verfügbaren Geräte vorausgewählt)"
         }
       }
     },
@@ -42,7 +42,7 @@
           "lead_days": "Vorlauf bis zum Essen in Tagen (1–30, Standard: 5)",
           "family_rules": "Haushaltsregeln / Unverträglichkeiten",
           "blocked_ingredients": "Hart ausgeschlossene Zutaten (Komma oder Zeilenumbruch)",
-          "notify_services": "Benachrichtigungsdienste (optional, kommasepariert)"
+          "notify_services": "Benachrichtigungsgeräte (Mehrfachauswahl; alle verfügbaren Geräte vorausgewählt)"
         }
       }
     }

@@ -30,6 +30,11 @@ from .const import (
     MIN_LEAD_DAYS,
     NAME,
 )
+from .notify_targets import (
+    discover_mobile_app_services,
+    mobile_app_service_options,
+    normalize_mobile_app_selection,
+)
 from .schedule import parse_planning_time
 
 
@@ -40,6 +45,27 @@ def _validate_planning_time(value: str) -> str:
     except ValueError as err:
         raise vol.Invalid("Planning time must use HH:MM") from err
     return value
+
+
+def _notify_service_selector(
+    hass: Any, saved: Any = None
+) -> tuple[list[str], list[str], Any]:
+    """Build a multi-select for actionable Companion App services."""
+    notify_services = discover_mobile_app_services(
+        hass.services.async_services().get("notify", {})
+    )
+    notify_entity_ids = hass.states.async_entity_ids("notify")
+    selected = normalize_mobile_app_selection(
+        saved, notify_services, notify_entity_ids
+    )
+    control = selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=mobile_app_service_options(notify_services, notify_entity_ids),
+            multiple=True,
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+    return notify_services, selected, control
 
 
 class MealieRecipeVotingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -62,6 +88,11 @@ class MealieRecipeVotingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         mealie_entries = self.hass.config_entries.async_entries("mealie")
         if not mealie_entries:
             return self.async_abort(reason="mealie_not_configured")
+
+        notify_services, default_notify_services, notify_selector = (
+            _notify_service_selector(self.hass)
+        )
+        notify_entity_ids = self.hass.states.async_entity_ids("notify")
 
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -113,9 +144,11 @@ class MealieRecipeVotingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_BLOCKED_INGREDIENTS: str(
                             user_input.get(CONF_BLOCKED_INGREDIENTS, "")
                         ).strip(),
-                        CONF_NOTIFY_SERVICES: str(
-                            user_input.get(CONF_NOTIFY_SERVICES, "")
-                        ).strip(),
+                        CONF_NOTIFY_SERVICES: normalize_mobile_app_selection(
+                            user_input.get(CONF_NOTIFY_SERVICES, default_notify_services),
+                            notify_services,
+                            notify_entity_ids,
+                        ),
                     },
                 )
 
@@ -144,7 +177,9 @@ class MealieRecipeVotingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_BLOCKED_INGREDIENTS, default=""): selector.TextSelector(
                     selector.TextSelectorConfig(multiline=True)
                 ),
-                vol.Optional(CONF_NOTIFY_SERVICES, default=""): str,
+                vol.Optional(
+                    CONF_NOTIFY_SERVICES, default=default_notify_services
+                ): notify_selector,
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
@@ -161,6 +196,13 @@ class MealieRecipeVotingOptionsFlow(config_entries.OptionsFlowWithReload):
             return self.async_create_entry(title="", data=user_input)
 
         options = self.config_entry.options
+        _, default_notify_services, notify_selector = _notify_service_selector(
+            self.hass,
+            options.get(
+                CONF_NOTIFY_SERVICES,
+                self.config_entry.data.get(CONF_NOTIFY_SERVICES),
+            ),
+        )
         schema = vol.Schema(
             {
                 vol.Required(
@@ -185,8 +227,8 @@ class MealieRecipeVotingOptionsFlow(config_entries.OptionsFlowWithReload):
                 ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
                 vol.Optional(
                     CONF_NOTIFY_SERVICES,
-                    default=options.get(CONF_NOTIFY_SERVICES, ""),
-                ): str,
+                    default=default_notify_services,
+                ): notify_selector,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)
