@@ -7,6 +7,7 @@ from custom_components.mealie_recipe_voting.selection import (
     build_selection_messages,
     extract_recipe_items,
     filter_blocked_ingredients,
+    is_mealie_recipe_id,
     normalize_recipe,
     parse_blocked_ingredients,
     parse_selection_response,
@@ -27,7 +28,7 @@ class RecipeNormalizationTests(unittest.TestCase):
 
     def test_normalizes_mealie_ingredient_objects(self) -> None:
         recipe = {
-            "id": "recipe-1",
+            "id": "a180b25e-14aa-431c-9f37-c8c0683afd62",
             "name": "Kartoffelsuppe",
             "recipeIngredient": [
                 {"originalText": "500 g Kartoffeln"},
@@ -39,7 +40,7 @@ class RecipeNormalizationTests(unittest.TestCase):
         candidate = normalize_recipe(recipe)
         self.assertIsNotNone(candidate)
         assert candidate is not None
-        self.assertEqual(candidate.recipe_id, "recipe-1")
+        self.assertEqual(candidate.recipe_id, "a180b25e-14aa-431c-9f37-c8c0683afd62")
         self.assertEqual(candidate.ingredients, ["500 g Kartoffeln", "2 Karotten"])
         self.assertEqual(candidate.categories, ["Suppe"])
         self.assertEqual(candidate.tags, ["vegetarisch"])
@@ -47,11 +48,20 @@ class RecipeNormalizationTests(unittest.TestCase):
     def test_rejects_recipe_without_stable_id_or_name(self) -> None:
         self.assertIsNone(normalize_recipe({"name": "Ohne ID"}))
         self.assertIsNone(normalize_recipe({"id": "recipe-1"}))
+        self.assertIsNone(
+            normalize_recipe(
+                {"slug": "kartoffelsuppe", "name": "Kartoffelsuppe"}
+            )
+        )
+
+    def test_mealie_recipe_ids_must_be_uuids(self) -> None:
+        self.assertTrue(is_mealie_recipe_id("a180b25e-14aa-431c-9f37-c8c0683afd62"))
+        self.assertFalse(is_mealie_recipe_id("kartoffelsuppe"))
 
     def test_normalizes_snake_case_mealie_service_fields(self) -> None:
         candidate = normalize_recipe(
             {
-                "id": "recipe-2",
+                "id": "9c286eba-cdc0-46ef-a661-dcd20bb5bfc2",
                 "name": "Tomatenreis",
                 "recipe_ingredient": [{"original_text": "150 g Reis"}],
                 "recipe_category": [{"name": "Hauptgericht"}],

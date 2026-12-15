@@ -8,7 +8,7 @@ Marketplace-installierbare Home-Assistant-Integration für einen täglichen Reze
 
 1. Jeden Tag zur konfigurierten Uhrzeit (Standard **09:00**, Home-Assistant-Zeitzone) wird ein Abendessen für den konfigurierten Planungsvorlauf vorbereitet (**Standard: heute + 5 Tage**, einstellbar von 1 bis 30 Tagen).
 2. Die Integration liest bis zu 100 Rezeptzusammenfassungen und den jüngsten Essensplan über die bereits installierte Home-Assistant-Mealie-Integration. Hart ausgeschlossene Zutaten werden lokal gefiltert; bis zu 25 vollständige Rezeptkandidaten einschließlich Zutaten und bis zu 28 Tage jüngerer Essensplanung gehen an Hermes.
-3. Hermes wählt genau eine vorhandene Rezept-ID aus der Kandidatenliste. Die Integration validiert die ID und schreibt das Rezept in Mealie.
+3. Hermes wählt genau eine vorhandene Rezept-ID aus der Kandidatenliste. Die Integration verwendet ausschließlich Mealie-UUIDs (keine Slugs) und schreibt das Rezept in Mealie.
 4. Die verfügbaren Companion-App-Aktionen werden in der Mehrfachauswahl angezeigt; alle Geräte sind standardmäßig ausgewählt. Jeder ausgewählte `notify.mobile_app_*`-Dienst erhält eine actionable notification mit **Dagegen**. Eine einzige Gegenstimme verwirft den Vorschlag und fordert sofort eine Alternative an; bereits abgelehnte Rezept-IDs werden nicht erneut angeboten.
 5. Jede Runde läuft standardmäßig **24 Stunden**. Ohne Gegenstimme gilt der Vorschlag als angenommen; alle Geräte erhalten eine Bestätigung.
 

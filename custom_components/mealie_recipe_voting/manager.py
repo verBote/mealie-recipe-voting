@@ -45,6 +45,7 @@ from .selection import (
     build_selection_messages,
     extract_recipe_items,
     filter_blocked_ingredients,
+    is_mealie_recipe_id,
     normalize_recipe,
     parse_blocked_ingredients,
     parse_selection_response,
@@ -466,7 +467,12 @@ class RecipeVotingManager:
                 self._schedule_timeout(target_date, workflow)
                 await self._notify_proposal(target_date, workflow, reason=reason)
             except Exception as err:
-                _LOGGER.exception("Failed to create proposal for %s", target_date)
+                _LOGGER.exception(
+                    "Failed to create proposal for %s (recipe_id=%s, error_type=%s)",
+                    target_date,
+                    workflow.get("current_recipe_id"),
+                    type(err).__name__,
+                )
                 workflow["status"] = "error"
                 workflow["error"] = type(err).__name__
                 await self._save()
@@ -534,8 +540,11 @@ class RecipeVotingManager:
             return_response=True,
         )
         for item in extract_recipe_items(response or {}):
-            key = str(item.get("id") or item.get("slug") or "")
-            if key and key not in rejected_ids:
+            raw_id = item.get("id")
+            if not is_mealie_recipe_id(raw_id):
+                continue
+            key = str(raw_id)
+            if key not in rejected_ids:
                 summaries[key] = item
 
         if not summaries:
@@ -546,9 +555,10 @@ class RecipeVotingManager:
         semaphore = asyncio.Semaphore(5)
 
         async def load_detail(summary: Mapping[str, Any]) -> RecipeCandidate | None:
-            recipe_id = str(summary.get("id") or summary.get("slug") or "")
-            if not recipe_id:
+            raw_id = summary.get("id")
+            if not is_mealie_recipe_id(raw_id):
                 return None
+            recipe_id = str(raw_id)
             async with semaphore:
                 try:
                     response = await self._call_mealie(

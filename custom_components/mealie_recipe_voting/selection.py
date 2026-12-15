@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import json
 import re
 from typing import Any, Mapping, Sequence
+from uuid import UUID
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,11 +58,22 @@ def extract_recipe_items(response: Mapping[str, Any]) -> list[Mapping[str, Any]]
     return []
 
 
+def is_mealie_recipe_id(value: Any) -> bool:
+    """Return whether a value is a UUID accepted by Mealie mealplan writes."""
+    if value is None:
+        return False
+    try:
+        UUID(str(value))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return True
+
+
 def normalize_recipe(recipe: Mapping[str, Any]) -> RecipeCandidate | None:
     """Normalize a Mealie recipe detail/summary into a bounded candidate."""
-    raw_id = recipe.get("id") or recipe.get("slug")
+    raw_id = recipe.get("id")
     raw_name = recipe.get("name") or recipe.get("title")
-    if not raw_id or not raw_name:
+    if not is_mealie_recipe_id(raw_id) or not raw_name:
         return None
 
     ingredients = _named_strings(
