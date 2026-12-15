@@ -1,0 +1,48 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mealie Recipe Voting verbinden",
+        "description": "Wähle die vorhandene Mealie-Integration und trage die lokale Hermes-API-URL sowie den API-Schlüssel ein. Der tägliche Vorschlag gilt für den konfigurierten Planungsvorlauf.",
+        "data": {
+          "mealie_config_entry_id": "Mealie-Instanz",
+          "hermes_url": "Hermes API URL (z. B. http://192.168.1.20:8642)",
+          "hermes_api_key": "Hermes API-Schlüssel",
+          "hermes_model": "Hermes-Modellname",
+          "planning_time": "Tägliche Planungszeit (HH:MM, lokale HA-Zeit)",
+          "vote_hours": "Stimmfenster in Stunden (1–72)",
+          "lead_days": "Vorlauf bis zum Essen in Tagen (1–30, Standard: 5)",
+          "family_rules": "Haushaltsregeln / Unverträglichkeiten",
+          "notify_services": "Benachrichtigungsdienste (optional, kommasepariert)"
+        }
+      }
+    },
+    "error": {
+      "invalid_mealie_entry": "Die gewählte Mealie-Instanz ist nicht mehr verfügbar.",
+      "invalid_url": "Gib eine vollständige http://- oder https://-URL an.",
+      "missing_api_key": "Der Hermes-API-Schlüssel darf nicht leer sein.",
+      "invalid_time": "Die Planungszeit muss das Format HH:MM haben.",
+      "invalid_vote_hours": "Das Stimmfenster muss zwischen 1 und 72 Stunden liegen.",
+      "invalid_lead_days": "Der Planungsvorlauf muss zwischen 1 und 30 Tagen liegen."
+    },
+    "abort": {
+      "already_configured": "Mealie Recipe Voting ist bereits eingerichtet.",
+      "mealie_not_configured": "Richte zuerst die offizielle Mealie-Integration ein."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Planung und Voting konfigurieren",
+        "description": "Der Vorlauf wird für neue Tagesplanungen verwendet. Bereits laufende Voting-Runden behalten ihre bisherige Frist.",
+        "data": {
+          "planning_time": "Tägliche Planungszeit (HH:MM, lokale HA-Zeit)",
+          "vote_hours": "Stimmfenster in Stunden (1–72)",
+          "lead_days": "Vorlauf bis zum Essen in Tagen (1–30, Standard: 5)",
+          "family_rules": "Haushaltsregeln / Unverträglichkeiten",
+          "notify_services": "Benachrichtigungsdienste (optional, kommasepariert)"
+        }
+      }
+    }
+  }
+}

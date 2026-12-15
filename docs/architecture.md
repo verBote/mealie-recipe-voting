@@ -1,0 +1,29 @@
+# Architecture and implementation plan
+
+## Goal
+
+A Marketplace-installierbare Home Assistant integration plans a dinner in Mealie for a configurable lead time (default five days), asks Hermes to choose a family-suitable existing Mealie recipe, and sends an actionable notification to every Home Assistant Companion App device. Any one "Dagegen" vote vetoes that proposal and immediately starts a new 24-hour round. No veto before the deadline accepts the current recipe.
+
+## Delivery format
+
+A bare Home Assistant YAML package is not installable through the Marketplace. This draft is therefore a HACS/Marketplace custom integration (`custom_components/mealie_recipe_voting`) with `hacs.json`, a config flow, and a single integration per repository. It can be added as a custom Marketplace repository after publication; default-catalog submission is separate.
+
+## Component boundaries
+
+- Use the existing Home Assistant Mealie integration's `mealie.get_recipes`, `mealie.get_recipe`, `mealie.get_mealplan`, `mealie.set_mealplan`, `mealie.update_mealplan`, and `mealie.delete_mealplan` actions. Do not store a second Mealie token.
+- Send a bounded list of recipe IDs, names, ingredients, metadata, recent meal names, and vetoed IDs to Hermes' OpenAI-compatible `/v1/chat/completions` endpoint. Hermes returns only a JSON selection; Home Assistant validates that the selected ID was in the candidate list.
+- Store per-date workflow state in Home Assistant's `.storage` via `Store`; keep proposal/action IDs unique so stale notification buttons are ignored.
+- Discover all `notify.mobile_app_*` services by default; allow an explicit comma-separated override. Use `mobile_app_notification_action` events, one veto is sufficient, and each proposal gets its own 24-hour deadline.
+- Never overwrite a pre-existing dinner entry. Update only a mealplan entry created and tracked by this integration. If all candidates have been rejected, replace the automated recipe entry with a note and alert the household.
+
+## Configuration
+
+Config flow selects an existing Mealie config entry and stores a Hermes API URL/key. Options configure the local planning time (default 09:00), lead time (default five days; 1–30), 24-hour voting window, optional household rules, and optional notification-service override.
+
+## Build and verification sequence
+
+1. Add pure selection/prompt parsing tests; run them red, then implement the helpers and verify green.
+2. Implement the Home Assistant config flow, persistent workflow manager, Mealie calls, Hermes client, and notification event handling.
+3. Add manifest/HACS metadata, translations, German setup documentation, and CI validation.
+4. Run unit tests, Python compilation, JSON/YAML parsing, static security checks, and an independent code review.
+5. Publish through the approved public GitHub repository; default-catalog submission to `hacs/default` is a separate step.

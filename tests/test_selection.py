@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import unittest
+
+from custom_components.mealie_recipe_voting.selection import (
+    RecipeCandidate,
+    build_selection_messages,
+    extract_recipe_items,
+    normalize_recipe,
+    parse_selection_response,
+    proposal_action_id,
+)
+
+
+class RecipeNormalizationTests(unittest.TestCase):
+    def test_extracts_mealie_service_pagination_items(self) -> None:
+        response = {
+            "recipes": {
+                "items": [
+                    {"id": "recipe-1", "name": "Kartoffelsuppe", "slug": "kartoffelsuppe"}
+                ],
+                "total": 1,
+                "total_pages": 1,
+            }
+        }
+        self.assertEqual(extract_recipe_items(response)[0]["id"], "recipe-1")
+
+    def test_normalizes_mealie_ingredient_objects(self) -> None:
+        recipe = {
+            "id": "recipe-1",
+            "name": "Kartoffelsuppe",
+            "recipeIngredient": [
+                {"originalText": "500 g Kartoffeln"},
+                {"food": {"name": "Karotten"}, "quantity": 2, "unit": None},
+            ],
+            "recipeCategory": [{"name": "Suppe"}],
+            "recipeTags": [{"name": "vegetarisch"}],
+        }
+        candidate = normalize_recipe(recipe)
+        self.assertIsNotNone(candidate)
+        assert candidate is not None
+        self.assertEqual(candidate.recipe_id, "recipe-1")
+        self.assertEqual(candidate.ingredients, ["500 g Kartoffeln", "2 Karotten"])
+        self.assertEqual(candidate.categories, ["Suppe"])
+        self.assertEqual(candidate.tags, ["vegetarisch"])
+
+    def test_rejects_recipe_without_stable_id_or_name(self) -> None:
+        self.assertIsNone(normalize_recipe({"name": "Ohne ID"}))
+        self.assertIsNone(normalize_recipe({"id": "recipe-1"}))
+
+    def test_normalizes_snake_case_mealie_service_fields(self) -> None:
+        candidate = normalize_recipe(
+            {
+                "id": "recipe-2",
+                "name": "Tomatenreis",
+                "recipe_ingredient": [{"original_text": "150 g Reis"}],
+                "recipe_category": [{"name": "Hauptgericht"}],
+                "recipe_tags": [{"name": "schnell"}],
+            }
+        )
+        self.assertIsNotNone(candidate)
+        assert candidate is not None
+        self.assertEqual(candidate.ingredients, ["150 g Reis"])
+        self.assertEqual(candidate.categories, ["Hauptgericht"])
+        self.assertEqual(candidate.tags, ["schnell"])
+
+
+class HermesSelectionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.candidates = [
+            RecipeCandidate("recipe-1", "Kartoffelsuppe", ["Kartoffeln", "Karotten"]),
+            RecipeCandidate("recipe-2", "Tomatenreis", ["Reis", "Tomaten"]),
+        ]
+
+    def test_parses_json_and_requires_candidate_id(self) -> None:
+        selected = parse_selection_response(
+            '{"status":"ok","recipe_id":"recipe-2","reason":"Passt zum Haushalt"}',
+            self.candidates,
+        )
+        self.assertEqual(selected.recipe_id, "recipe-2")
+        self.assertEqual(selected.reason, "Passt zum Haushalt")
+
+    def test_parses_json_inside_markdown_fence(self) -> None:
+        selected = parse_selection_response(
+            '```json\n{"status":"ok","recipe_id":"recipe-1"}\n```',
+            self.candidates,
+        )
+        self.assertEqual(selected.recipe_id, "recipe-1")
+
+    def test_rejects_id_not_present_in_mealie_candidates(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_selection_response(
+                '{"status":"ok","recipe_id":"invented-recipe"}', self.candidates
+            )
+
+    def test_no_candidate_is_a_valid_result(self) -> None:
+        selected = parse_selection_response(
+            '{"status":"no_candidate","reason":"Kein Treffer"}', self.candidates
+        )
+        self.assertIsNone(selected.recipe_id)
+
+    def test_prompt_includes_rules_recent_meals_and_untrusted_data_boundary(self) -> None:
+        messages = build_selection_messages(
+            target_date="2026-12-20",
+            weekday="Sonntag",
+            candidates=self.candidates,
+            rejected_ids=["recipe-3"],
+            recent_meals=["Pasta primavera"],
+            family_rules="Keine Pilze.",
+        )
+        self.assertIn("Keine Pilze.", messages[1]["content"])
+        self.assertIn("Pasta primavera", messages[1]["content"])
+        self.assertIn("recipe-3", messages[1]["content"])
+        self.assertIn("nicht vertrauenswürdige", messages[0]["content"].lower())
+
+    def test_proposal_action_id_is_unique_and_datescoped(self) -> None:
+        first = proposal_action_id("2026-12-20", "abc123456789")
+        second = proposal_action_id("2026-12-20", "def123456789")
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.startswith("MEALIE_REJECT_20261220_"))
+        self.assertLessEqual(len(first), 64)
+
+
+if __name__ == "__main__":
+    unittest.main()

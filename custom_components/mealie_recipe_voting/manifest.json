@@ -1,0 +1,12 @@
+{
+  "domain": "mealie_recipe_voting",
+  "name": "Mealie Recipe Voting",
+  "codeowners": ["@verBote"],
+  "config_flow": true,
+  "dependencies": ["mealie"],
+  "documentation": "https://github.com/verBote/mealie-recipe-voting",
+  "issue_tracker": "https://github.com/verBote/mealie-recipe-voting/issues",
+  "iot_class": "local_push",
+  "requirements": [],
+  "version": "0.1.0"
+}
