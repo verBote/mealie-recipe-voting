@@ -17,6 +17,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_BLOCKED_INGREDIENTS,
     CONF_FAMILY_RULES,
     CONF_HERMES_API_KEY,
     CONF_HERMES_MODEL,
@@ -44,7 +45,9 @@ from .selection import (
     RecipeCandidate,
     build_selection_messages,
     extract_recipe_items,
+    filter_blocked_ingredients,
     normalize_recipe,
+    parse_blocked_ingredients,
     parse_selection_response,
     proposal_action_id,
 )
@@ -255,6 +258,10 @@ class RecipeVotingManager:
                 "exhausted",
             }:
                 return
+            if existing and existing.get("status") == "error":
+                # Let the next daily tick attempt a fresh create if Mealie is available again.
+                self.workflows.pop(target_date, None)
+                await self._save()
 
             targets = self._notify_targets()
             if not targets:
@@ -302,6 +309,19 @@ class RecipeVotingManager:
                 "deadline": None,
                 "managed": True,
             }
+            # Re-check right before writing so we never silently overwrite a dinner
+            # created manually after the tick started.
+            existing_at_write = await self._get_mealplan(target_date, target_date)
+            if any(self._entry_type(item) == "dinner" for item in existing_at_write):
+                self.workflows.pop(target_date, None)
+                await self._save()
+                await self._persistent_notification(
+                    "Mealie-Eintrag bereits vorhanden",
+                    f"Für {target_date} existiert bereits ein Abendessen. Es wurde nicht "
+                    "überschrieben; passe den Eintrag bei Bedarf manuell an.",
+                    f"existing_dinner_{target_date}",
+                )
+                return
             self.workflows[target_date] = workflow
             await self._save()
 
@@ -364,7 +384,13 @@ class RecipeVotingManager:
         self, target_date: str, rejected_ids: list[str]
     ) -> tuple[RecipeCandidate | None, str]:
         candidates = await self._get_candidates(set(rejected_ids))
+        blocked_terms = parse_blocked_ingredients(
+            str(self.config.get(CONF_BLOCKED_INGREDIENTS, ""))
+        )
+        candidates = filter_blocked_ingredients(candidates, blocked_terms)
         if not candidates:
+            if blocked_terms:
+                return None, "Keine Mealie-Rezepte ohne die hart ausgeschlossenen Zutaten gefunden."
             return None, "In Mealie wurden keine weiteren Rezepte mit Zutaten gefunden."
 
         recent_meals = await self._get_recent_meals(target_date)

@@ -1,0 +1,50 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Mealie Recipe Voting",
+        "description": "Select the existing Mealie integration and enter the local Hermes API URL and API key. The daily proposal uses the configured lead time.",
+        "data": {
+          "mealie_config_entry_id": "Mealie instance",
+          "hermes_url": "Hermes API URL (for example, http://192.168.1.20:8642)",
+          "hermes_api_key": "Hermes API key",
+          "hermes_model": "Hermes model name",
+          "planning_time": "Daily planning time (HH:MM, Home Assistant local time)",
+          "vote_hours": "Voting window in hours (1–72)",
+          "lead_days": "Lead time in days (1–30, default: 5)",
+          "family_rules": "Household rules / dietary restrictions",
+          "blocked_ingredients": "Hard-blocked ingredient terms (comma- or line-separated)",
+          "notify_services": "Notification services (optional, comma-separated)"
+        }
+      }
+    },
+    "error": {
+      "invalid_mealie_entry": "The selected Mealie instance is no longer available.",
+      "invalid_url": "Enter a complete http:// or https:// URL.",
+      "missing_api_key": "The Hermes API key cannot be empty.",
+      "invalid_time": "The planning time must use the HH:MM format.",
+      "invalid_vote_hours": "The voting window must be between 1 and 72 hours.",
+      "invalid_lead_days": "The lead time must be between 1 and 30 days."
+    },
+    "abort": {
+      "already_configured": "Mealie Recipe Voting is already configured for this Mealie instance.",
+      "mealie_not_configured": "Set up the official Mealie integration first."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure planning and voting",
+        "description": "The lead time applies to new daily plans. Existing voting rounds keep their saved target date and deadline.",
+        "data": {
+          "planning_time": "Daily planning time (HH:MM, Home Assistant local time)",
+          "vote_hours": "Voting window in hours (1–72)",
+          "lead_days": "Lead time in days (1–30, default: 5)",
+          "family_rules": "Household rules / dietary restrictions",
+          "blocked_ingredients": "Hard-blocked ingredient terms (comma- or line-separated)",
+          "notify_services": "Notification services (optional, comma-separated)"
+        }
+      }
+    }
+  }
+}

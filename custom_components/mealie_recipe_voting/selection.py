@@ -92,6 +92,30 @@ def normalize_recipe(recipe: Mapping[str, Any]) -> RecipeCandidate | None:
     )
 
 
+def parse_blocked_ingredients(value: str) -> list[str]:
+    """Normalize hard-blocked ingredient terms from UI text."""
+    terms = re.split(r"[,;\n]+", value or "")
+    return list(dict.fromkeys(term.strip().casefold() for term in terms if term.strip()))
+
+
+def filter_blocked_ingredients(
+    candidates: Sequence[RecipeCandidate], blocked_terms: Sequence[str]
+) -> list[RecipeCandidate]:
+    """Drop candidates containing any configured hard-blocked ingredient term."""
+    normalized_terms = [term.strip().casefold() for term in blocked_terms if term.strip()]
+    if not normalized_terms:
+        return list(candidates)
+    return [
+        candidate
+        for candidate in candidates
+        if not any(
+            term in ingredient.casefold()
+            for term in normalized_terms
+            for ingredient in candidate.ingredients
+        )
+    ]
+
+
 def _optional_string(value: Any) -> str | None:
     if value is None:
         return None

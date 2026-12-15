@@ -20,7 +20,8 @@ jobs:
         run: |
           python -m json.tool hacs.json >/dev/null
           python -m json.tool custom_components/mealie_recipe_voting/manifest.json >/dev/null
-          python -m json.tool custom_components/mealie_recipe_voting/strings.json >/dev/null
+          python -m json.tool custom_components/mealie_recipe_voting/translations/en.json >/dev/null
+          python -m json.tool custom_components/mealie_recipe_voting/translations/de.json >/dev/null
 
   hacs:
     runs-on: ubuntu-latest

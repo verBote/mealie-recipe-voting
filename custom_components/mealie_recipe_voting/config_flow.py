@@ -12,6 +12,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_BLOCKED_INGREDIENTS,
     CONF_FAMILY_RULES,
     CONF_HERMES_API_KEY,
     CONF_HERMES_MODEL,
@@ -30,6 +31,15 @@ from .const import (
     MIN_LEAD_DAYS,
     NAME,
 )
+
+
+def _validate_planning_time(value: str) -> str:
+    """Validate the HH:MM planning-time option."""
+    try:
+        datetime.strptime(value, "%H:%M")
+    except ValueError as err:
+        raise vol.Invalid("Planning time must use HH:MM") from err
+    return value
 
 
 class MealieRecipeVotingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -100,6 +110,9 @@ class MealieRecipeVotingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_VOTE_HOURS: vote_hours,
                         CONF_LEAD_DAYS: lead_days,
                         CONF_FAMILY_RULES: str(user_input.get(CONF_FAMILY_RULES, "")).strip(),
+                        CONF_BLOCKED_INGREDIENTS: str(
+                            user_input.get(CONF_BLOCKED_INGREDIENTS, "")
+                        ).strip(),
                         CONF_NOTIFY_SERVICES: str(
                             user_input.get(CONF_NOTIFY_SERVICES, "")
                         ).strip(),
@@ -128,6 +141,9 @@ class MealieRecipeVotingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_FAMILY_RULES, default=""): selector.TextSelector(
                     selector.TextSelectorConfig(multiline=True)
                 ),
+                vol.Optional(CONF_BLOCKED_INGREDIENTS, default=""): selector.TextSelector(
+                    selector.TextSelectorConfig(multiline=True)
+                ),
                 vol.Optional(CONF_NOTIFY_SERVICES, default=""): str,
             }
         )
@@ -150,7 +166,7 @@ class MealieRecipeVotingOptionsFlow(config_entries.OptionsFlowWithReload):
                 vol.Required(
                     CONF_PLAN_TIME,
                     default=options.get(CONF_PLAN_TIME, DEFAULT_PLAN_TIME),
-                ): str,
+                ): vol.All(str, _validate_planning_time),
                 vol.Required(
                     CONF_VOTE_HOURS,
                     default=options.get(CONF_VOTE_HOURS, DEFAULT_VOTE_HOURS),
@@ -162,6 +178,10 @@ class MealieRecipeVotingOptionsFlow(config_entries.OptionsFlowWithReload):
                 vol.Optional(
                     CONF_FAMILY_RULES,
                     default=options.get(CONF_FAMILY_RULES, ""),
+                ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+                vol.Optional(
+                    CONF_BLOCKED_INGREDIENTS,
+                    default=options.get(CONF_BLOCKED_INGREDIENTS, ""),
                 ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
                 vol.Optional(
                     CONF_NOTIFY_SERVICES,

@@ -11,6 +11,7 @@ CONF_PLAN_TIME = "planning_time"
 CONF_VOTE_HOURS = "vote_hours"
 CONF_LEAD_DAYS = "lead_days"
 CONF_FAMILY_RULES = "family_rules"
+CONF_BLOCKED_INGREDIENTS = "blocked_ingredients"
 CONF_NOTIFY_SERVICES = "notify_services"
 
 DEFAULT_HERMES_MODEL = "hermes-agent"

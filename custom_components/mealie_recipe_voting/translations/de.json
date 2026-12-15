@@ -13,6 +13,7 @@
           "vote_hours": "Stimmfenster in Stunden (1–72)",
           "lead_days": "Vorlauf bis zum Essen in Tagen (1–30, Standard: 5)",
           "family_rules": "Haushaltsregeln / Unverträglichkeiten",
+          "blocked_ingredients": "Hart ausgeschlossene Zutaten (Komma oder Zeilenumbruch)",
           "notify_services": "Benachrichtigungsdienste (optional, kommasepariert)"
         }
       }
@@ -26,7 +27,7 @@
       "invalid_lead_days": "Der Planungsvorlauf muss zwischen 1 und 30 Tagen liegen."
     },
     "abort": {
-      "already_configured": "Mealie Recipe Voting ist bereits eingerichtet.",
+      "already_configured": "Mealie Recipe Voting ist bereits für diese Mealie-Instanz eingerichtet.",
       "mealie_not_configured": "Richte zuerst die offizielle Mealie-Integration ein."
     }
   },
@@ -34,12 +35,13 @@
     "step": {
       "init": {
         "title": "Planung und Voting konfigurieren",
-        "description": "Der Vorlauf wird für neue Tagesplanungen verwendet. Bereits laufende Voting-Runden behalten ihre bisherige Frist.",
+        "description": "Der Vorlauf wird für neue Tagesplanungen verwendet. Bereits laufende Voting-Runden behalten ihr gespeichertes Datum und Stimmende.",
         "data": {
           "planning_time": "Tägliche Planungszeit (HH:MM, lokale HA-Zeit)",
           "vote_hours": "Stimmfenster in Stunden (1–72)",
           "lead_days": "Vorlauf bis zum Essen in Tagen (1–30, Standard: 5)",
           "family_rules": "Haushaltsregeln / Unverträglichkeiten",
+          "blocked_ingredients": "Hart ausgeschlossene Zutaten (Komma oder Zeilenumbruch)",
           "notify_services": "Benachrichtigungsdienste (optional, kommasepariert)"
         }
       }

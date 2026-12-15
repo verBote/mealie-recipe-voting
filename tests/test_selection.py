@@ -6,7 +6,9 @@ from custom_components.mealie_recipe_voting.selection import (
     RecipeCandidate,
     build_selection_messages,
     extract_recipe_items,
+    filter_blocked_ingredients,
     normalize_recipe,
+    parse_blocked_ingredients,
     parse_selection_response,
     proposal_action_id,
 )
@@ -63,6 +65,18 @@ class RecipeNormalizationTests(unittest.TestCase):
         self.assertEqual(candidate.ingredients, ["150 g Reis"])
         self.assertEqual(candidate.categories, ["Hauptgericht"])
         self.assertEqual(candidate.tags, ["schnell"])
+
+    def test_hard_blocked_ingredients_filter_candidates(self) -> None:
+        candidates = [
+            RecipeCandidate("safe", "Kartoffelsuppe", ["Kartoffeln", "Karotten"]),
+            RecipeCandidate("blocked", "Pilzpfanne", ["Champignons", "Zwiebeln"]),
+        ]
+        terms = parse_blocked_ingredients(" Champignon, Zucchini\nKohl ")
+        self.assertEqual(terms, ["champignon", "zucchini", "kohl"])
+        self.assertEqual(
+            [item.recipe_id for item in filter_blocked_ingredients(candidates, terms)],
+            ["safe"],
+        )
 
 
 class HermesSelectionTests(unittest.TestCase):
