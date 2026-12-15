@@ -35,7 +35,6 @@ from .const import (
     MAX_LEAD_DAYS,
     MAX_HERMES_CANDIDATES,
     MAX_RECENT_DAYS,
-    MAX_RECIPE_PAGES,
     MIN_LEAD_DAYS,
     NOTIFICATION_ACTION_PREFIX,
     RECIPE_PAGE_SIZE,
@@ -526,30 +525,18 @@ class RecipeVotingManager:
         self, rejected_ids: set[str], blocked_terms: Sequence[str]
     ) -> list[RecipeCandidate]:
         summaries: dict[str, Mapping[str, Any]] = {}
-        for page in range(1, MAX_RECIPE_PAGES + 1):
-            response = await self._call_mealie(
-                "get_recipes",
-                {
-                    "config_entry_id": self._mealie_entry_id(),
-                    "result_limit": RECIPE_PAGE_SIZE,
-                    "page": page,
-                },
-                return_response=True,
-            )
-            items = extract_recipe_items(response or {})
-            if not items:
-                break
-            for item in items:
-                key = str(item.get("id") or item.get("slug") or "")
-                if key and key not in rejected_ids:
-                    summaries[key] = item
-            page_data = (response or {}).get("recipes", {})
-            total_pages = page_data.get("total_pages", page_data.get("totalPages")) \
-                if isinstance(page_data, Mapping) else None
-            if total_pages is not None and page >= int(total_pages):
-                break
-            if total_pages is None and len(items) < RECIPE_PAGE_SIZE:
-                break
+        response = await self._call_mealie(
+            "get_recipes",
+            {
+                "config_entry_id": self._mealie_entry_id(),
+                "result_limit": RECIPE_PAGE_SIZE,
+            },
+            return_response=True,
+        )
+        for item in extract_recipe_items(response or {}):
+            key = str(item.get("id") or item.get("slug") or "")
+            if key and key not in rejected_ids:
+                summaries[key] = item
 
         if not summaries:
             return []

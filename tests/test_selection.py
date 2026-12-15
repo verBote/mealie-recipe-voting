@@ -15,14 +15,12 @@ from custom_components.mealie_recipe_voting.selection import (
 
 
 class RecipeNormalizationTests(unittest.TestCase):
-    def test_extracts_mealie_service_pagination_items(self) -> None:
+    def test_extracts_mealie_service_recipe_items(self) -> None:
         response = {
             "recipes": {
                 "items": [
                     {"id": "recipe-1", "name": "Kartoffelsuppe", "slug": "kartoffelsuppe"}
-                ],
-                "total": 1,
-                "total_pages": 1,
+                ]
             }
         }
         self.assertEqual(extract_recipe_items(response)[0]["id"], "recipe-1")
