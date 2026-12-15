@@ -148,7 +148,7 @@ def _named_strings(value: Any) -> list[str]:
 
 
 def _ingredient_text(item: Mapping[str, Any]) -> str:
-    for key in ("originalText", "original_text", "display", "name"):
+    for key in ("originalText", "original_text", "display", "note", "name"):
         value = item.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()

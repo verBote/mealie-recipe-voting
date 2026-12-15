@@ -548,6 +548,9 @@ class RecipeVotingManager:
                 summaries[key] = item
 
         if not summaries:
+            _LOGGER.warning(
+                "Mealie get_recipes returned no usable summaries with UUID IDs"
+            )
             return []
         selected_summaries = list(summaries.values())
         random.SystemRandom().shuffle(selected_summaries)
@@ -598,6 +601,12 @@ class RecipeVotingManager:
                     _LOGGER.debug("Skipping a Mealie candidate after detail error: %s", result)
             if len(candidates) >= MAX_HERMES_CANDIDATES:
                 break
+        if not candidates:
+            _LOGGER.warning(
+                "Mealie returned %d UUID summaries, but none produced a usable "
+                "recipe with ingredients after detail loading and filters",
+                len(summaries),
+            )
         return candidates[:MAX_HERMES_CANDIDATES]
 
     async def _get_recent_meals(self, target_date: str) -> list[str]:

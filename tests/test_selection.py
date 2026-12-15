@@ -45,6 +45,18 @@ class RecipeNormalizationTests(unittest.TestCase):
         self.assertEqual(candidate.categories, ["Suppe"])
         self.assertEqual(candidate.tags, ["vegetarisch"])
 
+    def test_normalizes_mealie_note_only_ingredient_lines(self) -> None:
+        candidate = normalize_recipe(
+            {
+                "id": "a180b25e-14aa-431c-9f37-c8c0683afd62",
+                "name": "Tomatensuppe",
+                "recipe_ingredient": [{"note": "500 g Tomaten"}],
+            }
+        )
+        self.assertIsNotNone(candidate)
+        assert candidate is not None
+        self.assertEqual(candidate.ingredients, ["500 g Tomaten"])
+
     def test_rejects_recipe_without_stable_id_or_name(self) -> None:
         self.assertIsNone(normalize_recipe({"name": "Ohne ID"}))
         self.assertIsNone(normalize_recipe({"id": "recipe-1"}))
