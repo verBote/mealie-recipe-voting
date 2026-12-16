@@ -69,27 +69,38 @@ def is_mealie_recipe_id(value: Any) -> bool:
     return True
 
 
+def extract_mealie_recipe_uuid(recipe: Mapping[str, Any]) -> str | None:
+    """Extract a Mealie UUID across the field names exposed by HA versions."""
+    for key in ("id", "recipe_id", "recipeId"):
+        value = recipe.get(key)
+        if is_mealie_recipe_id(value):
+            return str(value)
+    return None
+
+
 def mealie_recipe_lookup_key(summary: Mapping[str, Any]) -> str | None:
     """Return a detail lookup key; a slug is safe for reads, not plan writes."""
-    raw_id = summary.get("id")
-    if is_mealie_recipe_id(raw_id):
-        return str(raw_id)
+    recipe_uuid = extract_mealie_recipe_uuid(summary)
+    if recipe_uuid:
+        return recipe_uuid
 
     slug = summary.get("slug")
     if isinstance(slug, str) and slug.strip():
         return slug.strip()
 
     # Some service/library versions put the slug in `id` and omit `slug`.
-    if isinstance(raw_id, str) and raw_id.strip():
-        return raw_id.strip()
+    for key in ("id", "recipe_id", "recipeId"):
+        value = summary.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
     return None
 
 
 def normalize_recipe(recipe: Mapping[str, Any]) -> RecipeCandidate | None:
     """Normalize a Mealie recipe detail/summary into a bounded candidate."""
-    raw_id = recipe.get("id")
+    recipe_uuid = extract_mealie_recipe_uuid(recipe)
     raw_name = recipe.get("name") or recipe.get("title")
-    if not is_mealie_recipe_id(raw_id) or not raw_name:
+    if not recipe_uuid or not raw_name:
         return None
 
     ingredients = _named_strings(
@@ -109,7 +120,7 @@ def normalize_recipe(recipe: Mapping[str, Any]) -> RecipeCandidate | None:
     )
 
     return RecipeCandidate(
-        recipe_id=str(raw_id),
+        recipe_id=recipe_uuid,
         name=str(raw_name).strip()[:200],
         ingredients=ingredients[:60],
         categories=categories[:20],

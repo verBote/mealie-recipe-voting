@@ -5,6 +5,7 @@ import unittest
 from custom_components.mealie_recipe_voting.selection import (
     RecipeCandidate,
     build_selection_messages,
+    extract_mealie_recipe_uuid,
     extract_recipe_items,
     filter_blocked_ingredients,
     is_mealie_recipe_id,
@@ -21,11 +22,18 @@ class RecipeNormalizationTests(unittest.TestCase):
         response = {
             "recipes": {
                 "items": [
-                    {"id": "recipe-1", "name": "Kartoffelsuppe", "slug": "kartoffelsuppe"}
+                    {
+                        "recipe_id": "1f2b41ad-1eb3-48bf-b71f-27fca6818799",
+                        "name": "Kartoffelsuppe",
+                        "slug": "kartoffelsuppe",
+                    }
                 ]
             }
         }
-        self.assertEqual(extract_recipe_items(response)[0]["id"], "recipe-1")
+        summary = extract_recipe_items(response)[0]
+        recipe_uuid = "1f2b41ad-1eb3-48bf-b71f-27fca6818799"
+        self.assertEqual(extract_mealie_recipe_uuid(summary), recipe_uuid)
+        self.assertEqual(mealie_recipe_lookup_key(summary), recipe_uuid)
 
     def test_normalizes_mealie_ingredient_objects(self) -> None:
         recipe = {
@@ -87,6 +95,21 @@ class RecipeNormalizationTests(unittest.TestCase):
         self.assertEqual(mealie_recipe_lookup_key(summary), "kartoffelsuppe")
         self.assertFalse(is_mealie_recipe_id(mealie_recipe_lookup_key(summary)))
         self.assertIsNone(mealie_recipe_lookup_key({}))
+
+    def test_normalizes_recipe_id_alias_from_mealie_service(self) -> None:
+        candidate = normalize_recipe(
+            {
+                "recipe_id": "1f2b41ad-1eb3-48bf-b71f-27fca6818799",
+                "name": "Cordon bleu",
+                "ingredients": [{"display": "Kalbfleisch"}],
+                "categories": [],
+                "tags": [],
+            }
+        )
+        self.assertIsNotNone(candidate)
+        assert candidate is not None
+        self.assertEqual(candidate.recipe_id, "1f2b41ad-1eb3-48bf-b71f-27fca6818799")
+        self.assertEqual(candidate.ingredients, ["Kalbfleisch"])
 
     def test_normalizes_snake_case_mealie_service_fields(self) -> None:
         candidate = normalize_recipe(

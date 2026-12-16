@@ -44,8 +44,8 @@ from .selection import (
     RecipeCandidate,
     build_selection_messages,
     extract_recipe_items,
+    extract_mealie_recipe_uuid,
     filter_blocked_ingredients,
-    is_mealie_recipe_id,
     mealie_recipe_lookup_key,
     normalize_recipe,
     parse_blocked_ingredients,
@@ -542,11 +542,11 @@ class RecipeVotingManager:
         )
         recipe_items = extract_recipe_items(response or {})
         for item in recipe_items:
-            raw_id = item.get("id")
+            recipe_uuid = extract_mealie_recipe_uuid(item)
             lookup_key = mealie_recipe_lookup_key(item)
             if not lookup_key:
                 continue
-            if is_mealie_recipe_id(raw_id) and str(raw_id) in rejected_ids:
+            if recipe_uuid and recipe_uuid in rejected_ids:
                 continue
             summaries[lookup_key] = item
 
@@ -562,6 +562,24 @@ class RecipeVotingManager:
         random.SystemRandom().shuffle(selected_summaries)
 
         semaphore = asyncio.Semaphore(5)
+        detail_stats = {
+            "loaded": 0,
+            "lookup_errors": 0,
+            "non_mapping": 0,
+            "missing_uuid": 0,
+            "missing_name": 0,
+            "normalization_failed": 0,
+            "missing_or_nonlist_ingredients": 0,
+            "empty_ingredient_lists": 0,
+            "raw_ingredient_items": 0,
+            "no_recognized_ingredients": 0,
+            "rejected": 0,
+            "blocked": 0,
+        }
+        detail_error_types: dict[str, int] = {}
+        sample_response_keys: list[str] = []
+        sample_recipe_keys: list[str] = []
+        sample_ingredient_item_keys: list[str] = []
 
         async def load_detail(summary: Mapping[str, Any]) -> RecipeCandidate | None:
             lookup_key = mealie_recipe_lookup_key(summary)
@@ -569,7 +587,7 @@ class RecipeVotingManager:
                 return None
             async with semaphore:
                 try:
-                    response = await self._call_mealie(
+                    detail_response = await self._call_mealie(
                         "get_recipe",
                         {
                             "config_entry_id": self._mealie_entry_id(),
@@ -578,17 +596,62 @@ class RecipeVotingManager:
                         return_response=True,
                     )
                 except Exception as err:
+                    detail_stats["lookup_errors"] += 1
+                    error_type = type(err).__name__
+                    detail_error_types[error_type] = (
+                        detail_error_types.get(error_type, 0) + 1
+                    )
                     _LOGGER.debug("Skipping unreadable Mealie recipe %s: %s", lookup_key, err)
                     return None
-            recipe = (response or {}).get("recipe", response or {})
+            if isinstance(detail_response, Mapping) and not sample_response_keys:
+                sample_response_keys.extend(
+                    sorted(str(key) for key in detail_response.keys())
+                )
+            recipe = (detail_response or {}).get("recipe", detail_response or {})
             if not isinstance(recipe, Mapping):
+                detail_stats["non_mapping"] += 1
                 return None
+            detail_stats["loaded"] += 1
+            if not sample_recipe_keys:
+                sample_recipe_keys.extend(sorted(str(key) for key in recipe.keys()))
+
+            if not extract_mealie_recipe_uuid(recipe):
+                detail_stats["missing_uuid"] += 1
+            if not (recipe.get("name") or recipe.get("title")):
+                detail_stats["missing_name"] += 1
+
+            raw_ingredients = (
+                recipe.get("recipeIngredient")
+                or recipe.get("recipe_ingredient")
+                or recipe.get("ingredients")
+            )
+            if isinstance(raw_ingredients, list):
+                if not raw_ingredients:
+                    detail_stats["empty_ingredient_lists"] += 1
+                else:
+                    detail_stats["raw_ingredient_items"] += len(raw_ingredients)
+                    if not sample_ingredient_item_keys:
+                        for item in raw_ingredients:
+                            if isinstance(item, Mapping):
+                                sample_ingredient_item_keys.extend(
+                                    sorted(str(key) for key in item.keys())
+                                )
+                                break
+            else:
+                detail_stats["missing_or_nonlist_ingredients"] += 1
+
             candidate = normalize_recipe(recipe)
-            if candidate is None or not candidate.ingredients:
+            if candidate is None:
+                detail_stats["normalization_failed"] += 1
+                return None
+            if not candidate.ingredients:
+                detail_stats["no_recognized_ingredients"] += 1
                 return None
             if candidate.recipe_id in rejected_ids:
+                detail_stats["rejected"] += 1
                 return None
             if not filter_blocked_ingredients([candidate], blocked_terms):
+                detail_stats["blocked"] += 1
                 return None
             return candidate
 
@@ -610,15 +673,21 @@ class RecipeVotingManager:
             uuid_summary_count = sum(
                 1
                 for summary in summaries.values()
-                if is_mealie_recipe_id(summary.get("id"))
+                if extract_mealie_recipe_uuid(summary)
             )
             _LOGGER.warning(
                 "Mealie returned %d summaries (%d with UUID IDs, %d requiring "
-                "slug lookup), but none produced a usable recipe with ingredients "
-                "after detail loading and filters",
+                "slug lookup), but none produced a usable recipe. Detail diagnostics: "
+                "stats=%s, error_types=%s, response_keys=%s, recipe_keys=%s, "
+                "ingredient_item_keys=%s",
                 len(summaries),
                 uuid_summary_count,
                 len(summaries) - uuid_summary_count,
+                detail_stats,
+                detail_error_types,
+                sample_response_keys,
+                sample_recipe_keys,
+                sample_ingredient_item_keys,
             )
         return candidates[:MAX_HERMES_CANDIDATES]
 
