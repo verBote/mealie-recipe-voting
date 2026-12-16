@@ -52,7 +52,11 @@ from .selection import (
     parse_selection_response,
     proposal_action_id,
 )
-from .mealplan import matches_managed_recipe
+from .mealplan import (
+    extract_created_mealplan_id,
+    matches_managed_recipe,
+    mealplan_entry_id,
+)
 from .notify_targets import (
     discover_mobile_app_services,
     normalize_mobile_app_selection,
@@ -423,6 +427,7 @@ class RecipeVotingManager:
             self.workflows[target_date] = workflow
             await self._save()
 
+            write_attempted = False
             try:
                 candidate, reason = await self._select_candidate(target_date, [])
                 if candidate is None:
@@ -447,6 +452,7 @@ class RecipeVotingManager:
                 workflow["current_recipe_id"] = candidate.recipe_id
                 workflow["current_title"] = candidate.name
                 await self._save()
+                write_attempted = True
                 result = await self._call_mealie(
                     "set_mealplan",
                     {
@@ -468,20 +474,65 @@ class RecipeVotingManager:
                 self._schedule_timeout(target_date, workflow)
                 await self._notify_proposal(target_date, workflow, reason=reason)
             except Exception as err:
+                mealplan_id = workflow.get("mealplan_id")
+                if mealplan_id is not None:
+                    log_message = (
+                        "Mealplan entry %s was created for %s, but proposal setup failed "
+                        "(error_type=%s)"
+                    )
+                    notification_title = "Mealplan angelegt, Abstimmung fehlgeschlagen"
+                    notification_message = (
+                        f"Für {target_date} wurde ein Eintrag in Mealie angelegt "
+                        f"(Mealplan-ID {mealplan_id}), aber die Abstimmung konnte nicht "
+                        "gestartet werden. Der Eintrag bleibt bestehen; bitte prüfe die "
+                        "Benachrichtigungen manuell. Es wurde kein weiterer Vorschlag "
+                        "automatisch angelegt."
+                    )
+                    log_args = (mealplan_id, target_date, type(err).__name__)
+                elif write_attempted:
+                    log_message = (
+                        "Mealie write outcome is unconfirmed for %s (recipe_id=%s, "
+                        "error_type=%s)"
+                    )
+                    notification_title = "Mealie-Erstellung nicht bestätigt"
+                    notification_message = (
+                        f"Für {target_date} wurde der Anlegeaufruf an Mealie gesendet, "
+                        "aber Home Assistant konnte das Ergebnis nicht bestätigen. "
+                        "Prüfe zuerst den Mealplan, bevor du manuell einen weiteren "
+                        "Versuch startest. Es wurde kein automatischer weiterer Versuch "
+                        "gestartet."
+                    )
+                    log_args = (
+                        target_date,
+                        workflow.get("current_recipe_id"),
+                        type(err).__name__,
+                    )
+                else:
+                    log_message = (
+                        "Failed before creating Mealie entry for %s (recipe_id=%s, "
+                        "error_type=%s)"
+                    )
+                    notification_title = "Rezeptvorschlag fehlgeschlagen"
+                    notification_message = (
+                        f"Für {target_date} wurde kein Eintrag in Mealie angelegt. "
+                        "Prüfe Mealie- und Hermes-Verbindung; es wurde kein weiterer "
+                        "Versuch automatisch gestartet."
+                    )
+                    log_args = (
+                        target_date,
+                        workflow.get("current_recipe_id"),
+                        type(err).__name__,
+                    )
                 _LOGGER.exception(
-                    "Failed to create proposal for %s (recipe_id=%s, error_type=%s)",
-                    target_date,
-                    workflow.get("current_recipe_id"),
-                    type(err).__name__,
+                    log_message,
+                    *log_args,
                 )
                 workflow["status"] = "error"
                 workflow["error"] = type(err).__name__
                 await self._save()
                 await self._persistent_notification(
-                    "Rezeptvorschlag fehlgeschlagen",
-                    f"Für {target_date} konnte kein Vorschlag in Mealie angelegt werden. "
-                    "Prüfe Mealie- und Hermes-Verbindung; es wurde kein weiterer Versuch "
-                    "automatisch gestartet.",
+                    notification_title,
+                    notification_message,
                     f"proposal_error_{target_date}",
                 )
 
@@ -812,12 +863,7 @@ class RecipeVotingManager:
 
     @staticmethod
     def _plan_id_from_response(response: Mapping[str, Any]) -> Any | None:
-        mealplan = response.get("mealplan")
-        if isinstance(mealplan, Mapping):
-            return mealplan.get("id")
-        if isinstance(mealplan, list) and mealplan and isinstance(mealplan[0], Mapping):
-            return mealplan[0].get("id")
-        return None
+        return extract_created_mealplan_id(response)
 
     async def _write_candidate(
         self,
@@ -1247,7 +1293,7 @@ class RecipeVotingManager:
 
     @staticmethod
     def _entry_id(entry: Mapping[str, Any]) -> Any | None:
-        return entry.get("id") or entry.get("mealplan_id") or entry.get("mealplanId")
+        return mealplan_entry_id(entry)
 
     @staticmethod
     def _date_from_action(action: str) -> str | None:

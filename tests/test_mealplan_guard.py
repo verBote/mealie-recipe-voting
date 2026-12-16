@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import unittest
 
-from custom_components.mealie_recipe_voting.mealplan import matches_managed_recipe
+from custom_components.mealie_recipe_voting.mealplan import (
+    extract_created_mealplan_id,
+    matches_managed_recipe,
+)
 
 
 class ManagedMealplanGuardTests(unittest.TestCase):
@@ -12,6 +15,19 @@ class ManagedMealplanGuardTests(unittest.TestCase):
             "entry_type": "dinner",
             "recipe": {"id": "recipe-1", "name": "Kartoffelsuppe"},
         }
+
+    def test_extracts_id_from_asdict_mealie_response(self) -> None:
+        response = {"mealplan": {"mealplan_id": 192, "recipe_id": "recipe-1"}}
+        self.assertEqual(extract_created_mealplan_id(response), 192)
+
+    def test_extracts_legacy_id_and_list_response(self) -> None:
+        self.assertEqual(extract_created_mealplan_id({"mealplan": {"id": 42}}), 42)
+        self.assertEqual(
+            extract_created_mealplan_id(
+                {"mealplan": [{"mealplanId": 43}, {"mealplan_id": 44}]}
+            ),
+            43,
+        )
 
     def test_accepts_entry_only_when_id_type_and_recipe_match(self) -> None:
         self.assertTrue(matches_managed_recipe(self.entry, 42, "recipe-1"))
