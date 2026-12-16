@@ -2,7 +2,7 @@
 
 Marketplace-installierbare Home-Assistant-Integration für einen täglichen Rezeptvorschlag aus Mealie mit Hermes-Auswahl und Familien-Voting.
 
-> Version 0.2.0.
+> Version 0.2.1.
 
 ## Ablauf
 

@@ -150,20 +150,58 @@ class RecipeVotingManager:
             dt_util.now().date(), self._lead_days()
         ).isoformat()
         active_status: str | None = None
+        verification_error: str | None = None
+        changed_entry_remains = False
         async with self._date_lock(target_date):
             existing = self.workflows.get(target_date)
-            if existing and existing.get("status") in {
-                "creating",
-                "selecting",
-                "pending",
-            }:
-                active_status = str(existing.get("status"))
+            status = existing.get("status") if existing else None
+            if status in {"creating", "selecting"}:
+                active_status = str(status)
+            elif existing is not None and status == "pending":
+                try:
+                    current_entries = await self._get_mealplan(target_date, target_date)
+                except Exception as err:
+                    _LOGGER.exception(
+                        "Could not verify pending Mealie entry before manual run for %s",
+                        target_date,
+                    )
+                    verification_error = type(err).__name__
+                else:
+                    if any(
+                        matches_managed_recipe(
+                            item,
+                            existing.get("mealplan_id"),
+                            existing.get("current_recipe_id"),
+                        )
+                        for item in current_entries
+                    ):
+                        active_status = "pending"
+                    else:
+                        await self._mark_manual_override_locked(
+                            target_date,
+                            existing,
+                            f"Mealie dinner entry for {target_date} was edited or removed",
+                        )
+                        self.workflows.pop(target_date, None)
+                        await self._save()
+                        changed_entry_remains = any(
+                            self._entry_type(item) == "dinner" for item in current_entries
+                        )
             elif existing:
                 # An explicit button press may retry terminal/error state. The normal
                 # Mealie dinner checks still prevent overwriting a surviving entry.
                 self.workflows.pop(target_date, None)
                 await self._save()
 
+        if verification_error is not None:
+            await self._persistent_notification(
+                "Mealie konnte nicht geprüft werden",
+                f"Der manuelle Lauf für {target_date} wurde nicht gestartet, weil der "
+                "vorhandene Voting-Eintrag nicht verifiziert werden konnte. Es wurde "
+                "nichts überschrieben.",
+                f"manual_run_verify_{target_date}",
+            )
+            return
         if active_status is not None:
             await self._persistent_notification(
                 "Manueller Lauf nicht gestartet",
@@ -171,6 +209,8 @@ class RecipeVotingManager:
                 f"(Status: {active_status}). Es wurde nichts geändert.",
                 f"manual_run_skipped_{target_date}",
             )
+            return
+        if changed_entry_remains:
             return
 
         _LOGGER.info("Manually triggered recipe planning for %s", target_date)

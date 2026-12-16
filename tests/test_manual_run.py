@@ -50,6 +50,8 @@ class ManualRunTests(unittest.TestCase):
         assert method_source is not None
         self.assertIn("dt_util.now().date()", method_source)
         self.assertIn("self._lead_days()", method_source)
+        self.assertIn("self._get_mealplan(target_date, target_date)", method_source)
+        self.assertIn("matches_managed_recipe", method_source)
         self.assertIn("self._start_for_date(target_date)", method_source)
         self.assertIn("self.workflows.pop(target_date, None)", method_source)
         self.assertIn('"pending"', method_source)
