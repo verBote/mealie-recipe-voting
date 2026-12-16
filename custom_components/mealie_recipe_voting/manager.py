@@ -56,6 +56,7 @@ from .mealplan import (
     extract_created_mealplan_id,
     matches_managed_recipe,
     mealplan_entry_id,
+    mealplan_recipe_id,
 )
 from .notify_targets import (
     discover_mobile_app_services,
@@ -1285,10 +1286,7 @@ class RecipeVotingManager:
 
     @staticmethod
     def _entry_recipe_id(entry: Mapping[str, Any]) -> str | None:
-        recipe_id = entry.get("recipe_id") or entry.get("recipeId")
-        recipe = entry.get("recipe")
-        if recipe_id is None and isinstance(recipe, Mapping):
-            recipe_id = recipe.get("id") or recipe.get("slug")
+        recipe_id = mealplan_recipe_id(entry)
         return str(recipe_id) if recipe_id is not None else None
 
     @staticmethod

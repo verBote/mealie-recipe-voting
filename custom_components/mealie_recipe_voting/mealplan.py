@@ -14,6 +14,23 @@ def mealplan_entry_id(entry: Mapping[str, Any]) -> Any | None:
     return None
 
 
+def mealplan_recipe_id(entry: Mapping[str, Any]) -> Any | None:
+    """Extract a recipe ID from native or serialized Mealie mealplan fields."""
+    for key in ("recipe_id", "recipeId"):
+        value = entry.get(key)
+        if value is not None:
+            return value
+
+    recipe = entry.get("recipe")
+    if isinstance(recipe, Mapping):
+        for key in ("id", "recipe_id", "recipeId"):
+            value = recipe.get(key)
+            if value is not None:
+                return value
+        return recipe.get("slug")
+    return None
+
+
 def extract_created_mealplan_id(response: Mapping[str, Any]) -> Any | None:
     """Read the ID returned by HA's Mealie set_mealplan response."""
     mealplan = response.get("mealplan")
@@ -43,8 +60,5 @@ def matches_managed_recipe(
     if entry_type != "dinner":
         return False
 
-    recipe_id = entry.get("recipe_id") or entry.get("recipeId")
-    recipe = entry.get("recipe")
-    if not recipe_id and isinstance(recipe, Mapping):
-        recipe_id = recipe.get("id") or recipe.get("slug")
+    recipe_id = mealplan_recipe_id(entry)
     return recipe_id is not None and str(recipe_id) == str(expected_recipe_id)

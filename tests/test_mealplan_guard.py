@@ -5,6 +5,7 @@ import unittest
 from custom_components.mealie_recipe_voting.mealplan import (
     extract_created_mealplan_id,
     matches_managed_recipe,
+    mealplan_recipe_id,
 )
 
 
@@ -50,6 +51,20 @@ class ManagedMealplanGuardTests(unittest.TestCase):
             "recipeId": "recipe-1",
         }
         self.assertTrue(matches_managed_recipe(entry, "42", "recipe-1"))
+
+    def test_accepts_serialized_mealie_nested_recipe_id(self) -> None:
+        recipe_id = "1f2b41ad-1eb3-48bf-b71f-27fca6818799"
+        entry = {
+            "mealplan_id": 192,
+            "entry_type": "dinner",
+            "recipe": {
+                "recipe_id": recipe_id,
+                "name": "Cordon bleu",
+                "slug": "cordon-bleu",
+            },
+        }
+        self.assertEqual(mealplan_recipe_id(entry), recipe_id)
+        self.assertTrue(matches_managed_recipe(entry, 192, recipe_id))
 
 
 if __name__ == "__main__":
