@@ -69,6 +69,22 @@ def is_mealie_recipe_id(value: Any) -> bool:
     return True
 
 
+def mealie_recipe_lookup_key(summary: Mapping[str, Any]) -> str | None:
+    """Return a detail lookup key; a slug is safe for reads, not plan writes."""
+    raw_id = summary.get("id")
+    if is_mealie_recipe_id(raw_id):
+        return str(raw_id)
+
+    slug = summary.get("slug")
+    if isinstance(slug, str) and slug.strip():
+        return slug.strip()
+
+    # Some service/library versions put the slug in `id` and omit `slug`.
+    if isinstance(raw_id, str) and raw_id.strip():
+        return raw_id.strip()
+    return None
+
+
 def normalize_recipe(recipe: Mapping[str, Any]) -> RecipeCandidate | None:
     """Normalize a Mealie recipe detail/summary into a bounded candidate."""
     raw_id = recipe.get("id")

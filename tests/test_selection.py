@@ -8,6 +8,7 @@ from custom_components.mealie_recipe_voting.selection import (
     extract_recipe_items,
     filter_blocked_ingredients,
     is_mealie_recipe_id,
+    mealie_recipe_lookup_key,
     normalize_recipe,
     parse_blocked_ingredients,
     parse_selection_response,
@@ -69,6 +70,23 @@ class RecipeNormalizationTests(unittest.TestCase):
     def test_mealie_recipe_ids_must_be_uuids(self) -> None:
         self.assertTrue(is_mealie_recipe_id("a180b25e-14aa-431c-9f37-c8c0683afd62"))
         self.assertFalse(is_mealie_recipe_id("kartoffelsuppe"))
+
+    def test_recipe_detail_lookup_prefers_uuid_id(self) -> None:
+        self.assertEqual(
+            mealie_recipe_lookup_key(
+                {
+                    "id": "a180b25e-14aa-431c-9f37-c8c0683afd62",
+                    "slug": "kartoffelsuppe",
+                }
+            ),
+            "a180b25e-14aa-431c-9f37-c8c0683afd62",
+        )
+
+    def test_recipe_detail_lookup_falls_back_to_slug_but_not_for_writes(self) -> None:
+        summary = {"id": None, "slug": "kartoffelsuppe"}
+        self.assertEqual(mealie_recipe_lookup_key(summary), "kartoffelsuppe")
+        self.assertFalse(is_mealie_recipe_id(mealie_recipe_lookup_key(summary)))
+        self.assertIsNone(mealie_recipe_lookup_key({}))
 
     def test_normalizes_snake_case_mealie_service_fields(self) -> None:
         candidate = normalize_recipe(

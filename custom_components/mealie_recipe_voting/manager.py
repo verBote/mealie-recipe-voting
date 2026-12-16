@@ -46,6 +46,7 @@ from .selection import (
     extract_recipe_items,
     filter_blocked_ingredients,
     is_mealie_recipe_id,
+    mealie_recipe_lookup_key,
     normalize_recipe,
     parse_blocked_ingredients,
     parse_selection_response,
@@ -539,17 +540,22 @@ class RecipeVotingManager:
             },
             return_response=True,
         )
-        for item in extract_recipe_items(response or {}):
+        recipe_items = extract_recipe_items(response or {})
+        for item in recipe_items:
             raw_id = item.get("id")
-            if not is_mealie_recipe_id(raw_id):
+            lookup_key = mealie_recipe_lookup_key(item)
+            if not lookup_key:
                 continue
-            key = str(raw_id)
-            if key not in rejected_ids:
-                summaries[key] = item
+            if is_mealie_recipe_id(raw_id) and str(raw_id) in rejected_ids:
+                continue
+            summaries[lookup_key] = item
 
         if not summaries:
             _LOGGER.warning(
-                "Mealie get_recipes returned no usable summaries with UUID IDs"
+                "Mealie get_recipes returned %d summaries, but none had a usable "
+                "ID or slug (response keys: %s)",
+                len(recipe_items),
+                sorted(str(key) for key in (response or {}).keys()),
             )
             return []
         selected_summaries = list(summaries.values())
@@ -558,22 +564,21 @@ class RecipeVotingManager:
         semaphore = asyncio.Semaphore(5)
 
         async def load_detail(summary: Mapping[str, Any]) -> RecipeCandidate | None:
-            raw_id = summary.get("id")
-            if not is_mealie_recipe_id(raw_id):
+            lookup_key = mealie_recipe_lookup_key(summary)
+            if not lookup_key:
                 return None
-            recipe_id = str(raw_id)
             async with semaphore:
                 try:
                     response = await self._call_mealie(
                         "get_recipe",
                         {
                             "config_entry_id": self._mealie_entry_id(),
-                            "recipe_id": recipe_id,
+                            "recipe_id": lookup_key,
                         },
                         return_response=True,
                     )
                 except Exception as err:
-                    _LOGGER.debug("Skipping unreadable Mealie recipe %s: %s", recipe_id, err)
+                    _LOGGER.debug("Skipping unreadable Mealie recipe %s: %s", lookup_key, err)
                     return None
             recipe = (response or {}).get("recipe", response or {})
             if not isinstance(recipe, Mapping):
@@ -602,10 +607,18 @@ class RecipeVotingManager:
             if len(candidates) >= MAX_HERMES_CANDIDATES:
                 break
         if not candidates:
+            uuid_summary_count = sum(
+                1
+                for summary in summaries.values()
+                if is_mealie_recipe_id(summary.get("id"))
+            )
             _LOGGER.warning(
-                "Mealie returned %d UUID summaries, but none produced a usable "
-                "recipe with ingredients after detail loading and filters",
+                "Mealie returned %d summaries (%d with UUID IDs, %d requiring "
+                "slug lookup), but none produced a usable recipe with ingredients "
+                "after detail loading and filters",
                 len(summaries),
+                uuid_summary_count,
+                len(summaries) - uuid_summary_count,
             )
         return candidates[:MAX_HERMES_CANDIDATES]
 
