@@ -33,6 +33,12 @@ class TranslationTests(unittest.TestCase):
                 options = data["options"]["step"]["init"]["data"]
                 self.assertTrue(required_config.issubset(config))
                 self.assertTrue(required_config - {"mealie_config_entry_id", "hermes_url", "hermes_api_key"} <= options.keys())
+                self.assertEqual(
+                    data["entity"]["button"]["run_now"]["name"],
+                    "Rezeptplanung jetzt starten"
+                    if locale == "de"
+                    else "Start recipe planning now",
+                )
 
 
 if __name__ == "__main__":

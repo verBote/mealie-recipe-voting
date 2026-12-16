@@ -144,6 +144,38 @@ class RecipeVotingManager:
         target = target_date_for(dt_util.now().date(), self._lead_days()).isoformat()
         self._spawn(self._start_for_date(target))
 
+    async def async_run_now(self) -> None:
+        """Trigger a planning run for today's configured target date, off-schedule."""
+        target_date = target_date_for(
+            dt_util.now().date(), self._lead_days()
+        ).isoformat()
+        active_status: str | None = None
+        async with self._date_lock(target_date):
+            existing = self.workflows.get(target_date)
+            if existing and existing.get("status") in {
+                "creating",
+                "selecting",
+                "pending",
+            }:
+                active_status = str(existing.get("status"))
+            elif existing:
+                # An explicit button press may retry terminal/error state. The normal
+                # Mealie dinner checks still prevent overwriting a surviving entry.
+                self.workflows.pop(target_date, None)
+                await self._save()
+
+        if active_status is not None:
+            await self._persistent_notification(
+                "Manueller Lauf nicht gestartet",
+                f"Für {target_date} gibt es bereits einen Workflow "
+                f"(Status: {active_status}). Es wurde nichts geändert.",
+                f"manual_run_skipped_{target_date}",
+            )
+            return
+
+        _LOGGER.info("Manually triggered recipe planning for %s", target_date)
+        self._spawn(self._start_for_date(target_date))
+
     def _plan_time(self):
         value = str(self.config.get(CONF_PLAN_TIME, DEFAULT_PLAN_TIME))
         try:

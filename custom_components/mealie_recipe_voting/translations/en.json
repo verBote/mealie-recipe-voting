@@ -35,15 +35,22 @@
     "step": {
       "init": {
         "title": "Configure planning and voting",
-        "description": "The lead time applies to new daily plans. Existing voting rounds keep their saved target date and deadline.",
+        "description": "Change the planning lead time here at any time. It applies to new plans; existing voting rounds keep their saved target date and deadline.",
         "data": {
+          "lead_days": "Planning lead time in days (1–30; applies to new plans)",
           "planning_time": "Daily planning time (HH:MM, Home Assistant local time)",
           "vote_hours": "Voting window in hours (1–72)",
-          "lead_days": "Lead time in days (1–30, default: 5)",
           "family_rules": "Household rules / dietary restrictions",
           "blocked_ingredients": "Hard-blocked ingredient terms (comma- or line-separated)",
           "notify_services": "Notification devices (select multiple; all available devices preselected)"
         }
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "run_now": {
+        "name": "Start recipe planning now"
       }
     }
   }

@@ -2,7 +2,7 @@
 
 Marketplace-installierbare Home-Assistant-Integration für einen täglichen Rezeptvorschlag aus Mealie mit Hermes-Auswahl und Familien-Voting.
 
-> Version 0.1.0.
+> Version 0.2.0.
 
 ## Ablauf
 
@@ -41,7 +41,9 @@ Die Auswahlanfrage enthält Rezeptnamen, Zutaten, jüngere Essensnamen und die e
 2. `https://github.com/verBote/mealie-recipe-voting` als Repository vom Typ **Integration** hinzufügen.
 3. **Mealie Recipe Voting** installieren und Home Assistant neu starten.
 4. Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** nach **Mealie Recipe Voting** suchen.
-5. Mealie-Instanz, Hermes API URL/Schlüssel, tägliche Uhrzeit und Stimmfenster konfigurieren.
+5. Mealie-Instanz, Hermes API URL/Schlüssel, tägliche Uhrzeit, Vorlauf und Stimmfenster konfigurieren.
+
+Nach der Einrichtung steht die Schaltfläche **„Rezeptplanung jetzt starten“** bereit. Sie verwendet denselben Vorlauf wie der Zeitplan und erstellt keinen zweiten Eintrag, wenn für das Zieldatum bereits ein Dinner oder ein aktiver Workflow existiert.
 
 Das Hinzufügen als benutzerdefiniertes Marketplace-Repository ist unabhängig von einer späteren Aufnahme in den Standardkatalog. Dafür wäre zusätzlich ein Beitrag an `hacs/default` erforderlich.
 
@@ -58,7 +60,9 @@ Das Hinzufügen als benutzerdefiniertes Marketplace-Repository ist unabhängig v
 - **Hart ausgeschlossene Zutaten:** komma- oder zeilengetrennte Begriffe. Diese werden gegen die Mealie-Zutaten geprüft, bevor Kandidaten Hermes erreichen.
 - **Benachrichtigungsgeräte:** Mehrfachauswahl der vorhandenen `notify.mobile_app_*`-Aktionen; standardmäßig sind alle ausgewählt. Die Auswahl wird mit den passenden `notify.*`-Gerätenamen beschriftet, sofern Home Assistant sie bereitstellt.
 
-Der Planungsvorlauf lässt sich nach der Einrichtung über **Einstellungen → Geräte & Dienste → Mealie Recipe Voting → Konfigurieren** ändern. Die Einstellung gilt für neue Tagesplanungen; bereits offene Voting-Runden behalten ihr gespeichertes Datum und Stimmende.
+Der Planungsvorlauf lässt sich nach der Einrichtung über **Einstellungen → Geräte & Dienste → Mealie Recipe Voting → Konfigurieren** ändern. Die Option steht im Konfigurationsdialog an erster Stelle und gilt für neue Tagesplanungen; bereits offene Voting-Runden behalten ihr gespeichertes Datum und Stimmende.
+
+Für einen Lauf außerhalb der täglichen Planungszeit drücke die Entität **„Rezeptplanung jetzt starten“**. Sie plant für heute plus den konfigurierten Vorlauf. Bestehende Dinner-Einträge und laufende Voting-Runden werden nicht überschrieben oder dupliziert.
 
 ## Sicherheit und Fehlerverhalten
 

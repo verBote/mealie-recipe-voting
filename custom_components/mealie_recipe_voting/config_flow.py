@@ -205,6 +205,10 @@ class MealieRecipeVotingOptionsFlow(config_entries.OptionsFlowWithReload):
         schema = vol.Schema(
             {
                 vol.Required(
+                    CONF_LEAD_DAYS,
+                    default=options.get(CONF_LEAD_DAYS, DEFAULT_LEAD_DAYS),
+                ): vol.All(vol.Coerce(int), vol.Range(min=MIN_LEAD_DAYS, max=MAX_LEAD_DAYS)),
+                vol.Required(
                     CONF_PLAN_TIME,
                     default=options.get(CONF_PLAN_TIME, DEFAULT_PLAN_TIME),
                 ): str,
@@ -212,10 +216,6 @@ class MealieRecipeVotingOptionsFlow(config_entries.OptionsFlowWithReload):
                     CONF_VOTE_HOURS,
                     default=options.get(CONF_VOTE_HOURS, DEFAULT_VOTE_HOURS),
                 ): vol.All(vol.Coerce(int), vol.Range(min=1, max=72)),
-                vol.Required(
-                    CONF_LEAD_DAYS,
-                    default=options.get(CONF_LEAD_DAYS, DEFAULT_LEAD_DAYS),
-                ): vol.All(vol.Coerce(int), vol.Range(min=MIN_LEAD_DAYS, max=MAX_LEAD_DAYS)),
                 vol.Optional(
                     CONF_FAMILY_RULES,
                     default=options.get(CONF_FAMILY_RULES, ""),

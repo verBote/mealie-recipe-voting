@@ -35,15 +35,22 @@
     "step": {
       "init": {
         "title": "Planung und Voting konfigurieren",
-        "description": "Der Vorlauf wird für neue Tagesplanungen verwendet. Bereits laufende Voting-Runden behalten ihr gespeichertes Datum und Stimmende.",
+        "description": "Hier kannst du den Planungsvorlauf jederzeit ändern. Er gilt für neue Tagesplanungen; bereits laufende Voting-Runden behalten ihr gespeichertes Datum und Stimmende.",
         "data": {
+          "lead_days": "Planungsvorlauf in Tagen (1–30; gilt für neue Planungen)",
           "planning_time": "Tägliche Planungszeit (HH:MM, lokale HA-Zeit)",
           "vote_hours": "Stimmfenster in Stunden (1–72)",
-          "lead_days": "Vorlauf bis zum Essen in Tagen (1–30, Standard: 5)",
           "family_rules": "Haushaltsregeln / Unverträglichkeiten",
           "blocked_ingredients": "Hart ausgeschlossene Zutaten (Komma oder Zeilenumbruch)",
           "notify_services": "Benachrichtigungsgeräte (Mehrfachauswahl; alle verfügbaren Geräte vorausgewählt)"
         }
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "run_now": {
+        "name": "Rezeptplanung jetzt starten"
       }
     }
   }
